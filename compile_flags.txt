@@ -1,0 +1,11 @@
+-xc
+-std=c2y
+-fdefer-ts
+-Wall
+-Wextra
+-Wno-gnu-designator
+-Ilib/linedet
+-Ilib/pgm
+-Ihost/common
+-Ilib/runlog
+-Ihost/view

@@ -1,0 +1,7 @@
+ref_frac 0.9
+scan_top_frac 0.333333
+scan_bottom_margin 9
+polarity 0
+rows 8
+otsu_min_contrast 20
+otsu_max_frac 0.333333

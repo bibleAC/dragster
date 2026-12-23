@@ -1,0 +1,13 @@
+ref_frac 0.9
+scan_top_frac 0.333333
+scan_bottom_margin 9
+polarity 0
+peak_min_contrast 15
+peak_radius_frac 0.125
+peak_max_width_frac 0.25
+peak_cut 0.5
+robust_rows 16
+robust_sigma 3
+robust_min_px 3
+robust_passes 2
+robust_min_kept 3

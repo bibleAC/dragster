@@ -1,0 +1,3 @@
+(sym_lib_table
+  (lib (name "dragster")(type "KiCad")(uri "${KIPRJMOD}/dragster.kicad_sym")(options "")(descr "Dragster parts"))
+)

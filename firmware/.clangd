@@ -1,0 +1,82 @@
+# .clangd for PlatformIO projects (copied into a project by `just pio-setup <dir>`)
+# Cross-compiler (GCC) flags that clang doesn't understand would otherwise show
+# as errors in every file; drop them and let clangd ask the real toolchain for its headers.
+CompileFlags:
+  Remove:
+    - -mlongcalls
+    - -mtext-section-literals
+    - -mfix-esp32-psram-cache-issue
+    - -mfix-esp32-psram-cache-strategy=*
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fipa-pta
+    - -free
+    - -fno-shrink-wrap
+    - -mno-target-align
+    - -fno-jump-tables
+  Add:
+    - -Wno-unknown-warning-option
+Diagnostics:
+  Suppress:
+    # Core/newlib headers redeclare some builtins with types clang rejects; GCC accepts them.
+    - ovl_diff_return_type
+    # Same headers disagree on throw()/noexcept for some C functions; GCC accepts it.
+    - mismatched_exception_spec
+---
+# Native unit tests: clangd borrows flags from a cross-compiled file,
+# so swap in the host compiler and C mode.
+If:
+  PathMatch: test/.*
+CompileFlags:
+  Compiler: gcc
+  Remove:
+    - --target=*
+    - --driver-mode=*
+    - -mcpu=*
+    - -mthumb
+    - -mfloat-abi=*
+    - -mfpu=*
+    - -nostdlib
+    - -fno-rtti
+    - -fno-exceptions
+    - -x*
+    - -std=*
+  Add:
+    - -xc
+    - -std=gnu11
+    - -I.pio/libdeps/native/Unity/src
+    - -Ilib/bmp
+---
+# C files (linedet.c, the bmp lib): clangd may borrow a .cpp file's flags,
+# so drop the C++-only ones and parse as C.
+If:
+  PathMatch: .*\.c
+CompileFlags:
+  Remove:
+    - -x*
+    - -std=*
+    - -fno-rtti
+    - -fno-exceptions
+    - -fno-threadsafe-statics
+    - -felide-constructors
+    - -Wno-error=narrowing
+  Add: [-xc, -std=gnu11]
+---
+# This project's toolchain (Teensy's arm-none-eabi gcc 11.3.1, the one in
+# compile_commands.json): its newlib and libstdc++ headers, so clangd finds
+# <stdio.h>, reent.h, <new>... on its own, with no editor setting needed.
+# Update the paths if PlatformIO installs a different toolchain version.
+If:
+  PathExclude: test/.*
+CompileFlags:
+  Add:
+    - --sysroot=/home/bible/.platformio/packages/toolchain-gccarmnoneeabi-teensy@1.110301.0/arm-none-eabi
+---
+# C++ standard library, in gcc's order (before newlib's headers).
+If:
+  PathExclude: [test/.*, .*\.c]
+CompileFlags:
+  Add:
+    - -isystem/home/bible/.platformio/packages/toolchain-gccarmnoneeabi-teensy@1.110301.0/arm-none-eabi/include/c++/11.3.1
+    - -isystem/home/bible/.platformio/packages/toolchain-gccarmnoneeabi-teensy@1.110301.0/arm-none-eabi/include/c++/11.3.1/arm-none-eabi/thumb/v7e-m+dp/hard
+    - -isystem/home/bible/.platformio/packages/toolchain-gccarmnoneeabi-teensy@1.110301.0/arm-none-eabi/include/c++/11.3.1/backward

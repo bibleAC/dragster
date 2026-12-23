@@ -1,0 +1,10 @@
+ref_frac 0.9
+scan_top_frac 0.333333
+scan_bottom_margin 9
+polarity 0
+rows 8
+edge_min 10
+edge_min_score 40
+edge_min_width 2
+edge_max_width_frac 0.2
+edge_smooth 1

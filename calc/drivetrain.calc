@@ -1,0 +1,132 @@
+# Dragster drivetrain, traction and wheel sizing
+
+## Parts
+motor = {KV: 3500 / (60[s] * 1[V]), P_max: 120[W], I_peak: 19[A], shaft: 1.5[mm]}   # Rocket Gecko 2030 sensored, 3500 rpm/V
+esc   = {I_cont: 30[A]}                                                             # Rocket Mini18
+servo = {f: 333[Hz], deadband: 3[µs], span: 2000[µs], travel: 180[°], mass: 60[g]}  # DS3218, 180° version, 500 to 2500 µs
+batt  = {cells: 3, V_cell: 3.7[V], Q: 300[mAh]}                                     # 3S LiPo, nominal cell voltage
+gear  = {z_pinion: 10, module: 0.5[mm]}                                             # metal pinion on the 1.5 mm shaft
+rear  = {D: 50[mm], CS: 3[mm]}                                                      # driven wheels: diameter over the O-rings, O-ring cross-section
+front = {D: 36[mm], CS: 2[mm]}                                                      # steering wheels
+KV_shown     = motor.KV -> [Hz/V]
+travel_shown = servo.travel -> °
+
+## Car (estimates until the layout exists)
+car = {mass: 0.6[kg], f_rear: 60[%], h_cg: 30[mm], L_wb: 150[mm], eta: 80[%]}       # f_rear: static weight on the rear axle; eta: motor + gear efficiency
+
+## Run and environment
+d_run = 10[m]                              # track length
+t_run = 2[s]                               # target time over d_run
+v_top = 20[m/s]                            # no-load top speed to gear for
+mu    = 0.9                                # soft rubber on clean vinyl (assumed, not measured)
+fps   = 144[Hz]                            # camera frame rate (OV7725, as configured)
+
+## Uncertain inputs (for the worst case and Monte Carlo)
+car_t = {mass: car.mass ± 20[%], f_rear: car.f_rear ± 8.33[%], h_cg: car.h_cg ± 33.3[%], L_wb: car.L_wb, eta: car.eta ± 12.5[%]}   # 0.48 … 0.72 kg, 55 … 65 %, 20 … 40 mm, 70 … 90 %
+mu_t  = mu ± 11.1[%]                       # 0.8 … 1.0
+
+## Formulas
+a_grip_f(mu, c) = mu * g0 * c.f_rear / (1 - mu * c.h_cg / c.L_wb)     # grip limit with weight transfer
+t_best_f(mu, c) = sqrt(2 * d_run / a_grip_f(mu, c))                   # best time over d_run
+v_exit_f(mu, c) = sqrt(2 * d_run * a_grip_f(mu, c))                   # speed at the end of d_run
+I_motor_f(mu, c) = c.mass * a_grip_f(mu, c) * rear.D / 2 / (G_std * c.eta) * 2 * pi * motor.KV   # motor current at the grip limit
+P_motor_f(mu, c) = c.mass * a_grip_f(mu, c) * v_exit_f(mu, c) / c.eta                            # motor power at the exit
+groove_bottom(w) = w.D - 2 * w.CS
+oring_id(w, stretch) = groove_bottom(w) / (1 + stretch)
+
+## Run requirement (constant acceleration from rest)
+a_req    = 2 * d_run / t_run^2
+v_exit   = a_req * t_run
+t_to_top = v_top / a_req                   # time to reach v_top at a_req
+d_to_top = v_top^2 / (2 * a_req)           # distance to reach v_top at a_req
+
+## Grip limit, rear-wheel drive
+a_grip_static = mu * g0 * car.f_rear       # without weight transfer
+a_grip        = a_grip_f(mu, car)
+transfer      = a_grip * car.h_cg / (g0 * car.L_wb) -> %
+f_rear_dyn    = car.f_rear + transfer -> %
+t_best        = t_best_f(mu, car)
+v_exit_grip   = v_exit_f(mu, car)
+a_wheelie     = g0 * (1 - car.f_rear) * car.L_wb / car.h_cg
+
+## Force and power at the traction limit
+F_thrust = car.mass * a_grip
+P_wheel  = F_thrust * v_exit_grip          # at the end of the run
+P_motor  = P_wheel / car.eta
+
+## Gearing
+V_batt      = batt.cells * batt.V_cell
+n_motor     = motor.KV * V_batt            # no-load, rev/s
+n_motor_rpm = n_motor * 60[s]
+n_wheel     = v_top / (pi * rear.D)        # wheel speed at v_top, rev/s
+n_wheel_rpm = n_wheel * 60[s]
+G           = n_motor / n_wheel            # reduction needed
+z_spur      = round(G * gear.z_pinion)
+G_std       = z_spur / gear.z_pinion
+v_top_std   = n_motor * pi * rear.D / G_std
+d_pinion    = gear.module * gear.z_pinion
+d_spur      = gear.module * z_spur
+clear_spur  = rear.D / 2 - d_spur / 2      # spur to track, spur on the rear axle
+G_4S        = motor.KV * 4 * batt.V_cell / n_wheel           # for comparison: same target on 4S
+table "Rear wheel size vs gearing (3S)" D = 40[mm] .. 65[mm] step 5[mm] :
+    reduction = n_motor * pi * D / v_top,
+    "wheel rpm" = v_top / (pi * D) * 60[s],
+    spur = round(n_motor * pi * D / v_top * gear.z_pinion),
+    "spur Ø" = round(n_motor * pi * D / v_top * gear.z_pinion) * gear.module -> mm,
+    clearance = D / 2 - round(n_motor * pi * D / v_top * gear.z_pinion) * gear.module / 2 -> mm
+
+## Motor current at the traction limit
+Kt      = 1 / (2 * pi * motor.KV) -> [mN·m/A]
+T_wheel = F_thrust * rear.D / 2 -> [mN·m]
+T_motor = T_wheel / (G_std * car.eta) -> [mN·m]
+I_motor = T_motor / Kt
+
+## Energy per run
+E_run = 0.5 * car.mass * v_exit_grip^2 / car.eta -> mWh
+Q_run = E_run / V_batt -> mAh
+
+## O-ring tyres
+stretch  = 5[%] -> %                       # O-ring ID smaller than the groove bottom
+exposed  = 50[%] -> %                      # part of the cross-section standing proud
+Db_rear  = groove_bottom(rear)             # groove bottom diameter
+ID_rear  = oring_id(rear, stretch)         # O-ring inner diameter to buy
+gd_rear  = (1 - exposed) * rear.CS         # groove depth
+fl_rear  = Db_rear + 2 * gd_rear           # flange diameter
+gw_rear  = 1.1 * rear.CS                   # groove width
+Db_front = groove_bottom(front)
+ID_front = oring_id(front, stretch)
+gd_front = (1 - exposed) * front.CS
+fl_front = Db_front + 2 * gd_front
+gw_front = 1.1 * front.CS
+
+## Steering servo
+res_servo    = servo.deadband * servo.travel / servo.span -> °
+period_servo = 1 / servo.f -> ms
+
+## Vision
+d_frame     = v_exit_grip / fps -> mm      # travel per frame at the exit speed
+d_frame_top = v_top / fps -> mm            # travel per frame at v_top
+
+## Worst case over the uncertain inputs
+a_grip_t  = a_grip_f(mu_t, car_t)
+t_best_t  = t_best_f(mu_t, car_t)
+v_exit_t  = v_exit_f(mu_t, car_t)
+I_motor_t = I_motor_f(mu_t, car_t)
+P_motor_t = P_motor_f(mu_t, car_t)
+
+## Checks
+check "10 m under 2 s (nominal)" t_best < t_run
+check "10 m under 2 s (worst case)" t_best_t < t_run
+check "front stays down" a_grip_t < 0.5 * a_wheelie
+check "geared speed has headroom over exit speed" v_top_std > 1.5 * v_exit_t
+check "motor current under its peak" I_motor_t < motor.I_peak
+check "motor current under ESC rating" I_motor_t < esc.I_cont
+check "motor power under its rating" P_motor_t < motor.P_max
+check "spur clears the track" clear_spur > 5[mm]
+check "servo updates faster than the camera" servo.f > fps
+check "steering resolution under 0.5° (in °)" res_servo / 1[°] < 0.5
+check "under 10 cm travel per frame" d_frame < 100[mm]
+check "a run uses under 2 % of the pack" Q_run / batt.Q < 2[%]
+
+## Spread of the 10 m time
+mc "10 m time" 5000 normal : t_best_t -> s, I_motor_t -> A, check t_best_t < t_run, check I_motor_t < motor.I_peak

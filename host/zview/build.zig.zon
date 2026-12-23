@@ -1,0 +1,13 @@
+.{
+    .name = .zview,
+    .version = "0.1.0",
+    .fingerprint = 0xaaf97be101d6db19,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .raylib = .{
+            .url = "git+https://github.com/raysan5/raylib#2b48faf0e3e8aeea97e0e4c5df8b47b586baf49f",
+            .hash = "raylib-6.0.0-whq8uGXyPAX-1UOcBvKF-rde_TL3K-kwl2OOv5pGW4Pk",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

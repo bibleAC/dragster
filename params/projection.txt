@@ -1,0 +1,9 @@
+ref_frac 0.9
+polarity 0
+peak_radius_frac 0.125
+peak_cut 0.5
+proj_near_top 0.55
+proj_near_bottom 0.95
+proj_far_top 0.25
+proj_min_contrast 10
+proj_max_width_frac 0.333333

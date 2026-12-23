@@ -11,8 +11,43 @@ front = {D: 36[mm], CS: 2[mm]}                                                  
 KV_shown     = motor.KV -> [Hz/V]
 travel_shown = servo.travel -> °
 
-## Car (estimates until the layout exists)
-car = {mass: 0.6[kg], f_rear: 60[%], h_cg: 30[mm], L_wb: 150[mm], eta: 80[%]}       # f_rear: static weight on the rear axle; eta: motor + gear efficiency
+## Mass budget (from chassis/layout.scad: x forward, z up from the track, mm)
+x_r = -80[mm]                              # rear axle
+x_f = 70[mm]                               # front axle
+p_base    = {m: 45[g],  x: -5[mm],   z: 12[mm]}   # honeycomb plate
+p_rear    = {m: 45[g],  x: -80[mm],  z: 25[mm]}   # rear wheels, O-rings, axle, spur
+p_pod     = {m: 28[g],  x: -74[mm],  z: 24[mm]}   # rear pod: plate round the spur, bearing towers, bearings, motor plate
+p_motor   = {m: 9.3[g], x: -67[mm],  z: 32.6[mm]} # Rocket Gecko 2030
+p_esc     = {m: 12[g],  x: -40[mm],  z: 30[mm]}   # Mini18
+p_servo   = {m: servo.mass, x: -15[mm], z: 60[mm]} # DS3218 upside down, mid-car
+p_tower   = {m: 15[g],  x: -15[mm],  z: 42[mm]}   # servo tower
+p_front   = {m: 32[g],  x: 70[mm],   z: 18[mm]}   # beam, knuckles, front wheels (2 O-rings each), tie rod
+p_link    = {m: 4[g],   x: 30[mm],   z: 35[mm]}   # side drag link and its knuckle arm
+p_cam     = {m: 20[g],  x: 92[mm],   z: 50[mm]}   # camera piece + OV7725
+p_pcb     = {m: 20[g],  x: 39.5[mm], z: 24[mm]}   # robot PCB + Teensy, flat on the base in front of the servo (guess, not designed)
+p_deck    = {m: 3[g],   x: 39.5[mm],   z: 19[mm]}   # PCB stand-offs
+p_batt    = {m: 30[g],  x: -111[mm], z: 48[mm]}   # 3S 300 mAh behind the spur
+p_cradle  = {m: 8[g],   x: -111[mm], z: 35[mm]}   # battery cradle off the towers
+p_ballast = {m: 0[g],   x: -111[mm], z: 34[mm]}   # pocket under the battery, empty for now
+p_screws  = {m: 25[g],  x: -5[mm],   z: 10[mm]}   # M3 screws, wedges, nuts
+M_car = p_base.m + p_rear.m + p_pod.m + p_motor.m + p_esc.m + p_servo.m + p_tower.m + p_front.m +
+    p_link.m + p_cam.m + p_pcb.m + p_deck.m + p_batt.m + p_cradle.m + p_ballast.m + p_screws.m -> g
+Mx = p_base.m * p_base.x + p_rear.m * p_rear.x + p_pod.m * p_pod.x + p_motor.m * p_motor.x +
+    p_esc.m * p_esc.x + p_servo.m * p_servo.x + p_tower.m * p_tower.x + p_front.m * p_front.x +
+    p_link.m * p_link.x + p_cam.m * p_cam.x + p_pcb.m * p_pcb.x + p_deck.m * p_deck.x +
+    p_batt.m * p_batt.x + p_cradle.m * p_cradle.x + p_ballast.m * p_ballast.x + p_screws.m * p_screws.x
+Mz = p_base.m * p_base.z + p_rear.m * p_rear.z + p_pod.m * p_pod.z + p_motor.m * p_motor.z +
+    p_esc.m * p_esc.z + p_servo.m * p_servo.z + p_tower.m * p_tower.z + p_front.m * p_front.z +
+    p_link.m * p_link.z + p_cam.m * p_cam.z + p_pcb.m * p_pcb.z + p_deck.m * p_deck.z +
+    p_batt.m * p_batt.z + p_cradle.m * p_cradle.z + p_ballast.m * p_ballast.z + p_screws.m * p_screws.z
+x_cg   = Mx / M_car -> mm
+z_cg   = Mz / M_car -> mm
+L_wb   = x_f - x_r -> mm
+f_lay  = (x_f - x_cg) / L_wb -> %          # static share on the rear axle
+
+## Car (from the mass budget)
+car = {mass: M_car, f_rear: f_lay, h_cg: z_cg, L_wb: L_wb, eta: 80[%]}   # eta: motor + gear efficiency
+mass_shown = car.mass -> g
 
 ## Run and environment
 d_run = 10[m]                              # track length
@@ -22,7 +57,7 @@ mu    = 0.9                                # soft rubber on clean vinyl (assumed
 fps   = 144[Hz]                            # camera frame rate (OV7725, as configured)
 
 ## Uncertain inputs (for the worst case and Monte Carlo)
-car_t = {mass: car.mass ± 20[%], f_rear: car.f_rear ± 8.33[%], h_cg: car.h_cg ± 33.3[%], L_wb: car.L_wb, eta: car.eta ± 12.5[%]}   # 0.48 … 0.72 kg, 55 … 65 %, 20 … 40 mm, 70 … 90 %
+car_t = {mass: car.mass ± 20[%], f_rear: car.f_rear ± 8.33[%], h_cg: car.h_cg ± 33.3[%], L_wb: car.L_wb, eta: car.eta ± 12.5[%]}   # same relative spreads as before: ±20 % mass, ±8.33 % rear share, ±33 % CoG height, 70 … 90 % eta
 mu_t  = mu ± 11.1[%]                       # 0.8 … 1.0
 
 ## Formulas
@@ -101,6 +136,9 @@ gw_front = 1.1 * front.CS
 
 ## Steering servo
 res_servo    = servo.deadband * servo.travel / servo.span -> °
+link         = {r_horn: 15[mm], arm: 7[mm]}       # layout.scad: horn radius, knuckle drag-link arm (y_kp - y_link)
+ratio_link   = link.r_horn / link.arm             # wheel degrees per servo degree (small angles)
+res_wheel    = res_servo * ratio_link -> °
 period_servo = 1 / servo.f -> ms
 
 ## Vision
@@ -124,7 +162,7 @@ check "motor current under ESC rating" I_motor_t < esc.I_cont
 check "motor power under its rating" P_motor_t < motor.P_max
 check "spur clears the track" clear_spur > 5[mm]
 check "servo updates faster than the camera" servo.f > fps
-check "steering resolution under 0.5° (in °)" res_servo / 1[°] < 0.5
+check "steering resolution under 0.5° (in °)" res_wheel / 1[°] < 0.5
 check "under 10 cm travel per frame" d_frame < 100[mm]
 check "a run uses under 2 % of the pack" Q_run / batt.Q < 2[%]
 

@@ -1,0 +1,120 @@
+# Steering model: servo command to what the camera sees, in state space
+# Needs drivetrain.calc in the same folder (masses, CoG, wheelbase, servo, camera rate).
+#
+#   states   x = [y; psi; vy; r; delta]
+#            y      CoG distance from the line, + = car is left of the line
+#            psi    car angle to the line, + = nose to the left
+#            vy     sideways speed of the CoG
+#            r      yaw rate
+#            delta  front wheel angle, + = left
+#   input    u = servo command, as a servo angle
+#   outputs  offset_px and heading from the line detection
+#   dx/dt = A x + B u,  y = C x   (small angles, constant speed v0)
+use "drivetrain.calc"
+
+## Inputs
+v0       = 5[m/s]                          # speed to linearise at: change this one
+a0       = a_req                           # forward acceleration at that moment; 0[m/s^2] = coasting
+c_tyre   = 15                              # cornering stiffness / load, per rad (guess, 8 … 25): measure it
+tau_srv  = 20[ms]                          # servo lag for small moves (guess)
+w_srv    = 60[°] / 0.16[s] -> [°/s]        # DS3218 slew rate at 5 V (shop spec): bigger moves are limited by this
+cam      = {tilt: 50[°], z_pivot: 55[mm], x_pivot: 96[mm], d_lens: 14[mm]}   # layout.scad; lens centre 14 mm ahead of the pivot (estimate)
+f_px     = 3.96[mm] / 12[µm]               # focal length in pixels at 320x240, stock 3.96 mm lens assumed
+row_ref  = 0.9                             # line_params_default.ref_frac
+t_detect = 1[ms]                           # copy + line detection (guess, not on the robot yet)
+y_rear   = 50[mm]                          # rear wheels to centreline (layout.scad)
+y_front  = 56[mm]                          # front wheels to centreline (layout.scad)
+
+## Mass, inertia and axle loads
+a_f = x_f - x_cg -> mm                     # CoG to front axle
+b_r = x_cg - x_r -> mm                     # CoG to rear axle
+I_pt(p) = p.m * (p.x - x_cg)^2
+I_z = I_pt(p_base) + I_pt(p_rear) + I_pt(p_pod) + I_pt(p_motor) + I_pt(p_esc) + I_pt(p_servo) + I_pt(p_tower) + I_pt(p_front) +
+    I_pt(p_link) + I_pt(p_cam) + I_pt(p_pcb) + I_pt(p_deck) + I_pt(p_batt) + I_pt(p_cradle) + I_pt(p_ballast) + I_pt(p_screws) +
+    p_base.m * ((200[mm])^2 + (80[mm])^2) / 12 + 0.7 * p_rear.m * y_rear^2 + 0.6 * p_front.m * y_front^2 -> [g*m^2]   # point masses + plate + wheels out at the sides
+N_f(a) = M_car * (g0 * b_r - a * z_cg) / L_wb      # front axle load, less when accelerating
+N_r(a) = M_car * (g0 * a_f + a * z_cg) / L_wb      # rear axle load
+
+## Tyres
+# The rear tyres also push the car, so less of their grip is left sideways (friction circle).
+use_r(a) = M_car * a / (mu * N_r(a))                   # share of the rear grip used for thrust
+Cf(a) = c_tyre * N_f(a)                                # front cornering stiffness, both tyres
+Cr(a) = c_tyre * N_r(a) * sqrt(1 - use_r(a)^2)         # rear cornering stiffness, both tyres
+Cf0       = Cf(a0) -> [N]
+Cr0       = Cr(a0) -> [N]
+grip_used = use_r(a0) -> %
+
+## State space matrices, dynamics
+#       | 0  v0   1    0    0  |        | 0  |
+#       | 0  0    0    1    0  |        | 0  |
+#   A = | 0  0   a33  a34  a35 |    B = | 0  |
+#       | 0  0   a43  a44  a45 |        | 0  |
+#       | 0  0    0    0   a55 |        | b5 |
+f33(v, a) = -(Cf(a) + Cr(a)) / (M_car * v)
+f34(v, a) = -v - (a_f * Cf(a) - b_r * Cr(a)) / (M_car * v)
+f43(v, a) = -(a_f * Cf(a) - b_r * Cr(a)) / (I_z * v)
+f44(v, a) = -(a_f^2 * Cf(a) + b_r^2 * Cr(a)) / (I_z * v)
+a33 = f33(v0, a0) -> [1/s]
+a34 = f34(v0, a0)
+a35 = Cf0 / M_car
+a43 = f43(v0, a0) -> [1/(m*s)]
+a44 = f44(v0, a0) -> [1/s]
+a45 = a_f * Cf0 / I_z -> [1/s^2]
+a55 = -1 / tau_srv -> [1/s]
+b5  = ratio_link / tau_srv -> [1/s]                 # ratio_link: wheel angle per servo angle, from drivetrain.calc
+
+## What the camera measures (C matrix)
+#   offset_px = k_off (y + L_cam psi)
+#   heading   = k_psi psi - k_tilt (y + L_cam psi)     perspective tilts the line when it is off centre
+beta   = cam.tilt + atan((row_ref - 0.5) * 240 / f_px) -> °     # angle below horizontal of the reference row
+z_lens = cam.z_pivot - cam.d_lens * sin(cam.tilt) -> mm
+x_lens = cam.x_pivot + cam.d_lens * cos(cam.tilt) -> mm
+x_ref  = x_lens + z_lens / tan(beta) -> mm                      # where the reference row meets the track
+L_cam  = x_ref - x_cg -> mm                                     # look-ahead from the CoG
+depth  = z_lens / sin(beta) * cos(beta - cam.tilt) -> mm
+k_off  = f_px / depth -> [1/mm]                                 # pixels per mm on the track
+k_psi  = depth / z_lens                                         # rad per rad
+k_tilt = cos(cam.tilt) / z_lens -> [°/mm]
+view   = 160 / k_off -> mm                                      # the line leaves the picture beyond ± this
+
+## Time delay, not in the matrices
+T_frame = 1 / fps -> ms
+T_d     = T_frame + t_detect + period_servo / 2 + T_frame / 2 -> ms     # readout + detection + servo pulse wait + half a hold
+
+## Transfer functions
+# yaw rate and sideways speed per wheel angle, both over D(s)
+D_s(s, v, a) = (s - f33(v, a)) * (s - f44(v, a)) - f34(v, a) * f43(v, a)
+H_r(s, v, a) = (a_f * Cf(a) / I_z * (s - f33(v, a)) + f43(v, a) * Cf(a) / M_car) / D_s(s, v, a)
+H_v(s, v, a) = (Cf(a) / M_car * (s - f44(v, a)) + f34(v, a) * a_f * Cf(a) / I_z) / D_s(s, v, a)
+H_srv(s) = ratio_link / (tau_srv * s + 1)
+# servo angle to line offset at the reference row (m per rad)
+G_y(s, v, a) = H_srv(s) * (H_v(s, v, a) / s + v * H_r(s, v, a) / s^2 + L_cam * H_r(s, v, a) / s)
+# same without tyre slip, good at low speed: v (v + (b_r + L_cam) s) / (L_wb s^2)
+G_kin(s, v) = H_srv(s) * v * (v + (b_r + L_cam) * s) / (L_wb * s^2)
+
+## Yaw behaviour
+w_n2(v, a) = f33(v, a) * f44(v, a) - f34(v, a) * f43(v, a)      # < 0 means the car spins by itself
+poles_re(v, a) = re((f33(v, a) + f44(v, a)) / 2 + sqrt(((f33(v, a) + f44(v, a)) / 2)^2 - w_n2(v, a)))   # slowest yaw pole, must be negative
+margin_us(a) = b_r * Cr(a) - a_f * Cf(a)                        # > 0 understeers (always stable), < 0 oversteers
+a_neutral = cross(margin_us(a), a, 0[N*m], 1[m/s^2], 0.999 * a_grip) -> [m/s^2]        # accelerate harder than this and it oversteers
+v_crit(a) = sqrt(Cf(a) * Cr(a) * L_wb^2 / (M_car * (a_f * Cf(a) - b_r * Cr(a))))       # an oversteering car spins above this speed
+v_crit_95  = v_crit(0.95 * a_grip) -> [m/s]                     # at 95 % of the grip-limited acceleration
+steer_pole = poles_re(v0, a0) -> [1/s]
+table "Slowest yaw pole vs speed (1/s, negative = stable)" v = 2[m/s] .. 14[m/s] step 2[m/s] :
+    "coasting" = poles_re(v, 0[m/s^2]) -> [1/s],
+    "at a_req" = poles_re(v, a_req) -> [1/s],
+    "at 95 % of a_grip" = poles_re(v, 0.95 * a_grip) -> [1/s]
+table "Offset response at 2 Hz" v = 2[m/s] .. 14[m/s] step 2[m/s] :
+    "mm per ° of servo" = abs(G_y(j * 2 * pi * 2[Hz], v, a0)) * 1[°] -> mm,
+    "no-slip model" = abs(G_kin(j * 2 * pi * 2[Hz], v)) * 1[°] -> mm
+plot "Line offset per degree of servo, dB re 1 mm" f = 0.3[Hz] .. 30[Hz] log 80 :
+    tyres = db20(abs(G_y(j * 2 * pi * f, v0, a0)) * 1[°] / 1[mm]),
+    "no slip" = db20(abs(G_kin(j * 2 * pi * f, v0)) * 1[°] / 1[mm])
+plot "Phase lost to the servo and the delay" f = 0.3[Hz] .. 30[Hz] log 60 :
+    servo = -atan(2 * pi * f * tau_srv) -> °,
+    delay = -2 * pi * f * T_d -> °
+
+## Checks
+check "yaw stable at v0" steer_pole < 0[1/s]
+check "yaw stable at the exit speed, at a_req" poles_re(v_exit, a_req) < 0[1/s]
+check "yaw stable at the exit speed, coasting" poles_re(v_exit, 0[m/s^2]) < 0[1/s]

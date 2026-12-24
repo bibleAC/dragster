@@ -1,0 +1,53 @@
+# Front wheel encoder: counts per turn
+# Needs `speed.calc`, `drivetrain.calc` and `matrix.calc`.
+use "speed.calc"
+
+## Inputs
+N        = 64                              # counts per turn to check, all edges counted
+e_pitch  = 2[%] -> %                       # uneven spacing of the counts, of one count (guess)
+dD       = 1[%] -> %                       # rolling diameter error (guess, soft tyres squash)
+slip_min = 5[%] -> %                       # wheel slip to detect (guess, tyres peak around 10 %)
+v_slow   = 1[m/s]                          # from here up, at least one count per frame
+t_first  = 50[ms]                          # after the start, first speed reading by then
+du_max   = 2[%] -> %                       # most throttle jitter caused by the encoder
+
+## Two ways to measure
+# $$\text{counting: } \Delta v = \frac{\pi D}{N T_{frame}} \qquad \text{timing the edges: } \Delta v = \sqrt{2} e_{pitch} \frac{\pi D}{N T_{frame}}$$
+C_w     = pi * front.D -> mm
+T_fr    = 1 / fps -> ms
+s_count = C_w / N -> mm                    # travel per count
+dv_count(n) = C_w / (n * T_fr)
+dv_time(n) = sqrt(2) * e_pitch * dv_count(n)
+dv_c  = dv_count(N) -> [m/s]
+dv_t  = dv_time(N) -> [mm/s]
+lag_v = a_up * T_fr / 2 -> [mm/s]         # reading is half a frame old
+
+## Counts needed
+dv_max_u = du_max / k_v -> [m/s]           # speed error that gives du_max
+N_count  = ceil(C_w / (T_fr * dv_max_u))   # counting, for the speed control
+N_time   = ceil(sqrt(2) * e_pitch * C_w / (T_fr * dv_max_u))       # timing, for the speed control
+N_slow   = ceil(C_w / (T_fr * v_slow))     # one count per frame at v_slow
+N_first  = ceil(2 * C_w / (0.5 * a_up * t_first^2))               # two edges within t_first
+N_slip   = ceil(sqrt(2) * e_pitch * C_w / (T_fr * slip_min * v_slow))          # timing, slip at v_slow
+N_min    = max(N_time, N_slow, N_first, N_slip)
+
+## What the sensor must keep up with
+rpm_max = v_top / C_w * 60[s]              # at the no-load speed of the car
+f_edge  = v_top / C_w * N -> kHz
+t_edge  = 1 / f_edge -> µs
+
+## Distance
+d_err = d_run * dD -> cm                   # where the car thinks the line is, after 10 m
+N_run = d_run / s_count                    # counts in a run
+
+## Checks
+check "speed control, timing the edges" N >= N_time
+check "a count every frame from v_slow" N >= N_slow
+check "first speed reading in time" N >= N_first
+check "slip detection from v_slow" N >= N_slip
+
+table "Counts per turn" n = 16 .. 336 step 32 :
+    "travel per count" = C_w / n -> mm,
+    "counting" = dv_count(n) -> [m/s],
+    "timing" = dv_time(n) -> [m/s],
+    "first reading" = sqrt(4 * C_w / (n * a_up)) -> ms

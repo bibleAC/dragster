@@ -1,0 +1,51 @@
+# Steering controller design: LQR and estimator as functions of speed
+# Needs `steering.calc`, `drivetrain.calc` and `matrix.calc`. Used by `control.calc` and `robustness.calc`.
+use "steering.calc"
+
+## Design choices
+# Tune with `w_max`: the wheel angle that is worth `y_max` of line offset.
+y_max   = 10[mm]
+w_max   = 3.5[°]                           # bigger = steers harder
+u_max   = w_max / ratio_link -> °          # as a servo angle
+n_px    = 0.7                              # offset noise, px
+n_head  = 0.4[°]                           # heading noise
+n_gyro  = 0.5[°/s]                         # gyro noise
+q_vy    = 1[m/s^2] * T_frame               # model errors, per frame
+q_r     = 20[1/s^2] * T_frame
+q_delta = 0.1[°]
+q_trim  = 0.043[°] / ratio_link            # 0.043° at the wheels
+trim_0  = 1[°] / ratio_link -> °           # 1° at the wheels
+
+## Sampled steering model, one step per camera frame
+# $$z_{k+1} = F z_k + G u_k$$
+T_dead = T_frame + t_detect + period_servo / 2 -> ms            # picture to servo command
+T_late = T_dead - T_frame -> ms                                 # part of a frame that runs on u(k-2)
+x5     = [[eye(5), zeros(5, 1)]]
+u1     = [[0, 0, 0, 0, 0, 1, 0]]
+AB_s(v) = [[A_str(v, a_up), B_s; zeros(1, 5), 0[1/s]]]         # servo angle as a 6th state
+F_of(AB) = [[x5 * expm(AB * (T_frame - T_late)) * [[x5 * expm(AB * T_late) * [[eye(5), zeros(5, 2); zeros(1, 5), [[0, 1]]]]; u1]]; zeros(1, 7); u1]]
+F_s(v) = F_of(AB_s(v))
+G_s = [[zeros(5, 1); 1; 0]]
+
+## LQR for steering:  u = -K z
+# $$J = \sum ( \frac{y_{cam}^2}{y_{max}^2} + \frac{u^2}{u_{max}^2} ) \qquad y_{cam} = y + L_{cam} \psi$$
+#
+# $$S = Q + F^T S F - F^T S G (R + G^T S G)^{-1} G^T S F$$
+#
+# $$K = (R + G^T S G)^{-1} G^T S F$$
+c_z = [[1, L_cam, 0, 0, 0, 0, 0]]
+Q_s = transpose(c_z) * c_z / y_max^2
+R_s = 1 / u_max^2
+K_z(v) = gain(F_s(v), G_s, riccati(F_s(v), G_s * transpose(G_s) / R_s, Q_s), R_s)
+
+## Estimator, camera + gyro
+# $$x_t = x_t + L ( \text{measured} - C x_t )$$
+#
+# $x_t$ = [$y$; $\psi$; $v_y$; $r$; $\delta$; trim]
+F_t6(v) = expm(AB_s(v) * T_frame)
+C_e = [[C_s, zeros(2, 1); [[0, 0, 0, 1, 0]], 0]]                    # offset px, heading rad, yaw rate
+Q_e = diag([[(10[µm])^2; (1e-5)^2; q_vy^2; q_r^2; q_delta^2; q_trim^2]])
+R_e = diag([[n_px^2; n_head^2; n_gyro^2]])
+S_z(v) = riccati(transpose(F_t6(v)), transpose(C_e) * inv(R_e) * C_e, Q_e)
+L_of(S) = S * transpose(C_e) * inv(C_e * S * transpose(C_e) + R_e)
+L_z(v) = L_of(S_z(v))

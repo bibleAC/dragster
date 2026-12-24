@@ -1,0 +1,39 @@
+# Trapezoidal speed curve for the run
+# Ramps and flat top are set in `drivetrain.calc`. Needs `braking.calc`, `speed.calc`, `drivetrain.calc` and `matrix.calc`.
+use "braking.calc"
+
+## Curve
+# $$t_1 = \frac{v_{flat}}{a_{up}} \qquad t_2 = t_1 + \frac{d}{v_{flat}} - \frac{v_{flat}}{2 a_{up}} - \frac{v_{flat}}{2 a_{dn}} \qquad t_3 = t_2 + \frac{v_{flat}}{a_{dn}}$$
+#
+# with $d = d_{run} + d_{stop}$. Speeds up until $t_1$, holds until $t_2$, stops at $t_3$.
+v_tri = v_pk(a_up, a_dn, d_stop)           # highest useful top: the flat part is gone
+t1    = v_flat / a_up
+t_flat(v) = (d_run + d_stop) / v - v / (2 * a_up) - v / (2 * a_dn)
+t2 = t1 + t_flat(v_flat)
+t3 = t2 + v_flat / a_dn
+v_ref(t) = a_up * t - a_up * max(t - t1, 0[s]) - a_dn * max(t - t2, 0[s])
+x_ref(t) = (a_up * t^2 - a_up * max(t - t1, 0[s])^2 - a_dn * max(t - t2, 0[s])^2) / 2
+x1    = x_ref(t1)
+x2    = x_ref(t2)                          # brake from here
+x3    = x_ref(t3)
+v_fin = v_line(a_dn, d_stop)               # at the finish line
+t_10  = t3 - v_fin / a_dn                  # 10 m time
+
+## Throttle
+# Below 0 is braking. Under `v_rev` friction and back EMF are not enough and the ESC has to drive in reverse.
+d_up   = d_ff(v_flat, a_up) -> %          # most throttle, end of the ramp
+d_flat = d_ff(v_flat, 0[m/s^2]) -> %
+v_rev  = cross(d_ff(v, -a_dn), v, 0, 0.1[m/s], 10[m/s]) -> [m/s]
+d_end  = d_ff(0[m/s], -a_dn) -> %
+
+## Checks
+check "10 m under 2 s" t_10 < t_run
+check "stops in time, 1 % distance error" x3 - d_run + 1[%] * d_run <= d_free + 1[mm]
+check "top speed is reached" v_flat < v_tri
+
+plot "Speed" t = 0[s] .. t3 lin 100 : v = v_ref(t) -> [m/s]
+plot "Position" t = 0[s] .. t3 lin 100 : x = x_ref(t) -> m
+table "10 m time vs top speed" v = 5[m/s] .. 9[m/s] step 0.5[m/s] :
+    time = v / a_up + t_flat(v) + (v - v_fin) / a_dn -> s,
+    "flat part" = t_flat(v) -> s,
+    "brake from" = d_run + d_stop - v^2 / (2 * a_dn) -> m

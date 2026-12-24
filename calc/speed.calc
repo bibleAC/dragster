@@ -1,74 +1,105 @@
 # Speed model: throttle to car speed, in state space
-# Needs drivetrain.calc in the same folder (masses, gearing, motor, grip).
+# Needs `drivetrain.calc` and `matrix.calc`.
 #
-#   states   x = [p; v; d]    position, speed, throttle the motor really gets
-#   input    u = throttle command, 0 … 1
-#   output   y = v
-#   dx/dt = A x + B u,  y = C x   (small changes around the speed v0)
+# $$\frac{dx}{dt} = A x + B u$$
+#
+# - $x$ = [position; speed; throttle after the ESC]
+# - $u$: throttle command, 0 … 1
 use "drivetrain.calc"
+use "matrix.calc"
 
 ## Inputs
-v0       = 5[m/s]                          # speed to linearise at: change this one
+v0       = 5[m/s]                          # linearised at this speed
 R_motor  = 195[mΩ]                         # shop page says "195 ohm", read as mΩ: measure it
 R_supply = 60[mΩ]                          # battery + ESC + wires (guess)
-I_0      = 0.5[A]                          # no-load current at 10 V (shop page)
-tau_esc  = 10[ms]                          # ESC response to a throttle change (guess)
-C_rr     = 0.02                            # rolling resistance (guess)
-CdA      = 0.005[m^2]                      # drag coefficient x frontal area (guess from the layout)
-rho      = 1.2[kg/m^3]                     # air
-k_spin   = 0.6                             # wheel inertia / (m r^2), between a disc and a ring
-m_wheels = p_rear.m + 0.6 * p_front.m      # what turns with the wheels (rough)
+I_0      = 0.5[A]                          # at 10 V (shop page)
+tau_esc  = 10[ms]                          # guess
+C_rr     = 0.02                            # guess
+CdA      = 0.005[m^2]                      # guess
+rho      = 1.2[kg/m^3]
+k_spin   = 0.6                             # wheel inertia / (m r^2)
+m_wheels = p_rear.m + 0.6 * p_front.m      # rough
 
 ## Constants of the drivetrain
+# $$K_F = \frac{\eta G K_t}{r} \qquad K_E = \frac{G K_t}{r}$$
 r_w    = rear.D / 2 -> mm
 R_tot  = R_motor + R_supply -> mΩ
-K_F    = car.eta * G_std * Kt / r_w -> [N/A]               # wheel force per motor amp
-K_E    = G_std * Kt / r_w -> [V*s/m]                       # back EMF per m/s
-m_eff  = car.mass + k_spin * m_wheels -> g                 # mass including spinning wheels
-F_roll = C_rr * car.mass * g0 + K_F * I_0 -> mN            # constant friction, only shifts the operating point
+K_F    = car.eta * G_std * Kt / r_w -> [N/A]
+K_E    = G_std * Kt / r_w -> [V*s/m]
+m_eff  = car.mass + k_spin * m_wheels -> g
+F_roll = C_rr * (car.mass * g0 + F_fan) + K_F * I_0 -> mN
 
 ## Full (nonlinear) model
-# m_eff dv/dt = K_F (d V_batt - K_E v) / R_tot - F_roll - rho CdA v^2 / 2
+# $$m_{eff} \frac{dv}{dt} = K_F \frac{d V_{batt} - K_E v}{R_{tot}} - F_{roll} - \frac{\rho C_d A v^2}{2}$$
+#
+# - `d_hold`: throttle that holds a speed
+# - `d_grip`: throttle where the wheels start to slip
 F_drag(v) = rho * CdA * v^2 / 2
-F_max(v) = K_F * (V_batt - K_E * v) / R_tot                     # wheel force the motor can give at full throttle
-F_grip = car.mass * a_grip                                      # wheel force the tyres can take
-d_hold(v) = (K_E * v + R_tot / K_F * (F_roll + F_drag(v))) / V_batt       # throttle that holds v
-d_grip(v) = (K_E * v + R_tot / K_F * F_grip) / V_batt                     # throttle where the wheels break loose
+F_max(v) = K_F * (V_batt - K_E * v) / R_tot
+F_grip = car.mass * a_grip
+d_hold(v) = (K_E * v + R_tot / K_F * (F_roll + F_drag(v))) / V_batt
+a_slip(v) = (F_grip - C_rr * (car.mass * g0 + F_fan) - F_drag(v)) / car.mass
+d_grip(v) = (K_E * v + R_tot / K_F * (F_grip + K_F * I_0 + k_spin * m_wheels * a_slip(v))) / V_batt
 d0 = d_hold(v0) -> %
 
-## Linear model at v0
-b_motor = K_F * K_E / R_tot -> [N*s/m]                     # damping from back EMF
-b_air   = rho * CdA * v0 -> [N*s/m]                        # damping from air drag
-tau_v   = m_eff / (b_motor + b_air) -> ms                  # speed time constant
-K_v     = K_F * V_batt / R_tot / (b_motor + b_air) -> [m/s]  # speed change per 100 % throttle
+## State space model
+b_v(v) = K_F * K_E / R_tot + rho * CdA * v
+A_spd(v) = [[
+    0, 1, 0;
+    0, -b_v(v) / m_eff, K_F * V_batt / (R_tot * m_eff);
+    0, 0, -1 / tau_esc]]
+A_v = A_spd(v0)
+B_v = [[0; 0; 1 / tau_esc]]
+C_v = [[0, 1, 0]]
 
-## State space matrices
-#       | 0    1    0   |        | 0   |
-#   A = | 0   a22  a23  |    B = | 0   |    C = | 0  1  0 |    D = 0
-#       | 0    0   a33  |        | b3  |
-a22 = -1 / tau_v -> [1/s]
-a23 = K_v / tau_v -> [m/s^2]
-a33 = -1 / tau_esc -> [1/s]
-b3  = 1 / tau_esc -> [1/s]
+## What the matrices say
+p_v   = poles(A_v)                                                # 1/s, shown as Hz
+tau_v = -1 / A_v(2, 2) -> ms
+K_v   = -A_v(2, 3) / A_v(2, 2) -> [m/s]                         # per 100 % throttle
+f_bw  = 1 / (2 * pi * tau_v)
+W_v   = [[B_v, A_v * B_v, A_v^2 * B_v]]                         # controllability
+check "throttle controls position and speed" abs(det(W_v)) > 0[m^2/s^7]
 
 ## Transfer function
-#   V(s)/U(s) = C (sI - A)^-1 B = K_v / ((tau_v s + 1)(tau_esc s + 1))
-P_v(s) = K_v / ((s * tau_v + 1) * (s * tau_esc + 1))
-f_bw = 1 / (2 * pi * tau_v)                                # bandwidth without a controller
+# $$\frac{V(s)}{U(s)} = C (s I - A)^{-1} B = \frac{K_v}{(\tau_v s + 1)(\tau_{esc} s + 1)}$$
+P_v(s) = C_v * ((s * eye(3) - A_v) \ B_v)
 
 table "Model at each speed" v = 2[m/s] .. 14[m/s] step 2[m/s] :
     "hold throttle" = d_hold(v) -> %,
     "wheelspin above" = d_grip(v) -> %,
-    tau = m_eff / (b_motor + rho * CdA * v) -> ms,
-    gain = K_F * V_batt / R_tot / (b_motor + rho * CdA * v) -> [m/s],
+    tau = m_eff / b_v(v) -> ms,
+    gain = K_F * V_batt / (R_tot * b_v(v)) -> [m/s],
     "full-throttle a, if the tyres held" = (F_max(v) - F_roll - F_drag(v)) / m_eff -> [m/s^2]
-plot "Speed after a 10 % throttle step" t = 0[s] .. 5 * tau_v lin 80 :
-    dv = 10[%] * K_v * (1 - (tau_v * exp(-t / tau_v) - tau_esc * exp(-t / tau_esc)) / (tau_v - tau_esc)) -> [m/s]
+AB_v = [[A_v, B_v; zeros(1, 3), 0[1/s]]]
+plot "Speed after a 10 % throttle step" t = 1[ms] .. 5 * tau_v lin 80 :
+    dv = [[C_v, 0]] * expm(AB_v * t) * [[0; 0; 0; 10[%]]] -> [m/s]
 plot "Speed response, dB re 1 m/s per 100 %" f = 0.02[Hz] .. 50[Hz] log 80 :
     gain = db20(abs(P_v(j * 2 * pi * f)) / 1[m/s])
 
 ## Where the linear model stops being true
 v_slip   = cross(d_grip(v), v, 1, 0.1[m/s], 20[m/s]) -> [m/s]   # below this, full throttle spins the wheels
-v_full   = cross(F_max(v) - F_roll - F_drag(v), v, 0[N], 1[m/s], 20[m/s]) -> [m/s] # real top speed on 3S
-d_launch = d_grip(0[m/s]) -> %                                  # most throttle the tyres take at standstill
-check "motor can still use all the grip at the exit speed" v_slip > v_exit
+v_full   = cross(F_max(v) - F_roll - F_drag(v), v, 0[N], 1[m/s], 20[m/s]) -> [m/s] # top speed on this battery
+d_launch = d_grip(0[m/s]) -> %                                  # most throttle at standstill
+
+## Speed controller, once per camera frame
+# $$u = d_{ff} - k_v (v - v_{ref}) - k_i \sum (v - v_{ref}) T_{frame}$$
+#
+# Tune with `dv_max` and `vi_max`: the errors that are worth `d_max` of throttle.
+d_ff(v, a) = (K_E * v + R_tot / K_F * (m_eff * a + F_roll + F_drag(v))) / V_batt
+dv_max = 0.3[m/s]
+vi_max = 50[mm]
+d_max  = 10[%]
+step_v = [[0, 1, 0, 0; 0, 0, 1, 0]] * expm(AB_v / fps) * [[zeros(1, 3); eye(3)]]
+#   states  [speed error; throttle; integral of the error]
+F_v  = [[step_v * [[1, 0, 0; 0, 1, 0; 0, 0, 0]]; [[1 / fps, 0, 1]]]]
+G_v  = [[step_v * [[0; 0; 1]]; 0]]
+Q_v  = diag([[1 / dv_max^2; 0; 1 / vi_max^2]])
+K_vi = gain(F_v, G_v, riccati(F_v, G_v * transpose(G_v) * d_max^2, Q_v), 1 / d_max^2)
+k_v  = K_vi(1, 1) -> [s/m]
+k_i  = K_vi(1, 3) -> [1/m]
+p_cv = abs(eig(F_v - G_v * K_vi))
+check "throttle left at the end of the ramp" d_ff(v_flat, a_up) < 95[%]
+check "speed loop stable" max(p_cv) < 1
+table "Feedforward throttle on the ramp" v = 0[m/s] .. v_flat step 1.5[m/s] :
+    "at a_up" = d_ff(v, a_up) -> %,
+    "wheelspin above" = d_grip(v) -> %

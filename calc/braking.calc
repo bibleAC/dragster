@@ -1,0 +1,32 @@
+# Braking: stopping after the finish line
+# Needs `speed.calc`, `drivetrain.calc` and `matrix.calc`. Staying straight while braking is in `robustness.calc`.
+use "speed.calc"
+
+## Inputs
+d_free = 50[cm] -> cm                      # floor after the finish line, stop within this
+d_stop = 40[cm] -> cm                      # aim, 10 cm left for a 1 % wheel diameter error
+
+## Formulas
+# Accelerate at $a_1$ to a peak speed, then brake at $a_2$ to stop $d$ after the line, no flat part:
+#
+# $$v_p = \sqrt{\frac{2 (d_{run} + d)}{1 / a_1 + 1 / a_2}} \qquad t = \frac{v_p}{a_1} + \frac{v_p - v_{line}}{a_2} \qquad v_{line} = \sqrt{2 a_2 d}$$
+v_line(a2, d) = sqrt(2 * a2 * d)
+v_pk(a1, a2, d) = sqrt(2 * (d_run + d) / (1 / a1 + 1 / a2))
+t_line(a1, a2, d) = v_pk(a1, a2, d) / a1 + (v_pk(a1, a2, d) - v_line(a2, d)) / a2
+d_brake = v_flat^2 / (2 * a_dn)            # from the flat top
+t_best  = t_line(a_up, a_dn, d_stop)       # these ramps, no flat part
+
+## Can the motor brake that hard?
+# Motor shorted by the ESC: $F = \frac{K_E^2 v}{R}$, so the brake fades as the car slows.
+k_b    = K_E^2 / R_tot -> [N*s/m]
+v_fade = car.mass * a_dn / k_b             # below this a shorted motor brakes less than planned
+x_short(v) = m_eff / k_b * (v - F_roll / k_b * ln(1 + k_b * v / F_roll))   # distance to stop, motor shorted + friction
+x_line  = x_short(v_line(a_dn, d_stop)) -> cm           # needs reverse drive if above d_free
+I_brake = car.mass * a_dn / K_E
+
+## Checks
+check "brake current under HobbyKing's 10 A" I_brake < 10[A]
+
+table "Best 10 m time vs braking" a = 4[m/s^2] .. 12[m/s^2] step 1[m/s^2] :
+    time = t_line(a_up, a, d_stop) -> s,
+    "peak speed" = v_pk(a_up, a, d_stop) -> [m/s]

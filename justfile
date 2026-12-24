@@ -130,3 +130,24 @@ fw-compiledb:
 
 clean:
     rm -rf build out
+
+# Run every calc sheet: failed checks and errors, then a total.
+calc-check:
+    #!/usr/bin/env bash
+    export LC_ALL=C.UTF-8
+    pass=0 bad=0
+    for f in calc/*.calc; do
+        out=$(calc "$f" 2>&1); rc=$?
+        out=$(sed 's/\x1b\[[0-9;]*m//g' <<< "$out")
+        n=$(grep -c '  ✓ ' <<< "$out")
+        pass=$((pass + n))
+        if [ $rc -eq 0 ]; then
+            echo "ok    $f ($n checks)"
+        else
+            bad=$((bad + 1))
+            echo "FAIL  $f"
+            grep -E '  ✗ | ! .*\(column [0-9]+\)$' <<< "$out" || tail -n 3 <<< "$out"
+        fi
+    done
+    echo "$pass checks passed, $bad sheet(s) with problems"
+    [ $bad -eq 0 ]

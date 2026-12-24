@@ -1,0 +1,42 @@
+# Fan torque against the steering
+# Needs `robustness.calc`, `lqr.calc`, `steering.calc`, `drivetrain.calc` and `matrix.calc`. The torque comes from `fan.calc`.
+use "robustness.calc"
+
+## Front wheels locked straight
+# Yaw rate the torque alone settles at, and how far off line that is after 1 s.
+r_lock(v, a) = [[0, 1]] * (-A_yaw(v, a) \ [[0[m/s^2]; T_yaw / I_z]])
+r_open = r_lock(v_b, a_up) -> [°/s]
+drift  = v_b * r_open * (1[s])^2 / 2 -> cm
+
+## With the steering
+# $$X_{k+1} = A_{cl} X_k + W \qquad X_{end} = (I - A_{cl})^{-1} W$$
+#
+# $W$: what $T$ (torque) and $F$ (side push) do to the car in one frame.
+E_d(T, F) = [[0[m/s]; 0[1/s]; F / M_car; T / I_z; 0[1/s]]]
+A_cl(v, a) = M_of(v) + [[[[F_of(AB_r(c_tyre, tau_srv, mu, v, a)), zeros(7, 6)]]; zeros(6, 13)]]
+W_d(v, a, T, F) = [[x5 * expm([[A_r(c_tyre * N_f(a), Cr_r(c_tyre, mu, a), tau_srv, v), E_d(T, F); zeros(1, 5), 0[1/s]]] * T_frame) * [[zeros(5, 1); 1]]; zeros(8, 1)]]
+X_end(v, a, T, F) = (eye(13) - A_cl(v, a)) \ W_d(v, a, T, F)
+y_end(v, a, T, F) = [[1, zeros(1, 12)]] * X_end(v, a, T, F)
+u_end(v, a, T, F) = [[zeros(1, 4), 1, zeros(1, 8)]] * X_end(v, a, T, F)
+
+# Pushing the same way: $F$ counts as negative when $T$ is positive.
+y_up = abs(y_end(v_b, a_up, T_yaw, -F_side)) -> mm
+y_dn = abs(y_end(v_b, -a_dn, T_yaw, -F_side)) -> mm
+d_up = abs(u_end(v_b, a_up, T_yaw, -F_side)) -> °
+d_dn = abs(u_end(v_b, -a_dn, T_yaw, -F_side)) -> °
+
+## Sudden change
+# $$X_k = (I - A_{cl}^k) X_{end}$$
+#
+# The whole torque and side push appear at once, $k$ frames ago.
+A_dn = A_cl(v_b, -a_dn)
+X_dn = X_end(v_b, -a_dn, T_yaw, -F_side)
+A_up = A_cl(v_b, a_up)
+X_up = X_end(v_b, a_up, T_yaw, -F_side)
+hit_dn(k) = [[1, zeros(1, 12)]] * (eye(13) - A_dn^k) * X_dn
+hit_up(k) = [[1, zeros(1, 12)]] * (eye(13) - A_up^k) * X_up
+table "Offset of the CoG after a sudden change" k = 2 .. 100 step 7 : "ramp" = hit_up(k) -> mm, "braking" = hit_dn(k) -> mm
+
+## Checks
+check "settles within 1 mm of the line" max(y_up, y_dn) < 1[mm]
+check "wheel angle needed under 1°" max(d_up, d_dn) < 1[°]

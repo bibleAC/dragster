@@ -1,0 +1,25 @@
+# Matrix functions for the state space sheets
+# Functions calc does not have built in.
+
+## Matrix exponential
+# $$e^M \approx ( I + \frac{M}{256} + \frac{M^2}{2 \cdot 256^2} + \frac{M^3}{6 \cdot 256^3} + \frac{M^4}{24 \cdot 256^4} )^{256}$$
+expm(M) = (eye(rows(M)) + M / 256 + M^2 / (2 * 256^2) + M^3 / (6 * 256^3) + M^4 / (24 * 256^4))^256
+
+## Poles
+# `eig` fails on integrators, so the poles are moved by 1/s and back.
+poles(A) = eig(A + 1[1/s] * eye(rows(A))) - 1[1/s] * ones(rows(A), 1)
+
+## Riccati equation
+# $$S = Q + F^T S (I + G R^{-1} G^T S)^{-1} F$$
+#
+# Solved by doubling, 11 steps = 2048 frames. `M` = `[[F, G R^-1 G^T; Q, 0]]`.
+p1(n) = [[eye(n), zeros(n)]]
+p2(n) = [[zeros(n), eye(n)]]
+twice3(A, W, H, N) = [[A * N * A, W + A * N * W * transpose(A); H + transpose(A) * H * N * A, zeros(rows(A))]]
+twice2(A, W, H) = twice3(A, W, H, inv(eye(rows(A)) + W * H))
+twice1(M, n) = twice2(p1(n) * M * transpose(p1(n)), p1(n) * M * transpose(p2(n)), p2(n) * M * transpose(p1(n)))
+twice(M) = twice1(M, rows(M) / 2)
+grow4(M) = twice(twice(twice(twice(M))))
+corner(M, n) = p2(n) * M * transpose(p1(n))
+riccati(A, W, Q) = corner(twice(twice(twice(grow4(grow4([[A, W; Q, zeros(rows(A))]]))))), rows(A))
+gain(A, B, S, R) = transpose(B) * S * A / (R + transpose(B) * S * B)       # one input

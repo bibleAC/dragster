@@ -1,0 +1,63 @@
+# Suction fan
+# Needs `speed.calc`, `drivetrain.calc` and `matrix.calc`. The force `F_fan` is set in `drivetrain.calc`.
+use "speed.calc"
+
+## Fan
+# Pichler Thrust 30 mm, KV 10600, 2S: 191 g of thrust in free air, 28 A at full power (shop page).
+T_max = 0.191[kg] * g0
+I_max = 28[A]
+A_fan = pi / 4 * ((30[mm])^2 - (12[mm])^2) -> mm^2              # 12 mm hub (guess)
+v_jet = sqrt(T_max / (rho * A_fan))
+p_max = rho * v_jet^2 / 2 -> Pa            # pressure at full power, estimated from the thrust
+eta_f = p_max * v_jet * A_fan / (V_batt * I_max) -> %
+
+## Skirt
+skirt  = {L: 110[mm], W: 70[mm], gap: 1.5[mm], Cd: 0.6}         # gap to the track, leak coefficient
+A_s    = skirt.L * skirt.W -> cm^2
+p_need = F_fan / A_s -> Pa
+
+## Leak
+# The fan has to make the suction and blow out the air that leaks in under the skirt:
+#
+# $$p_{fan} = p ( 1 + ( \frac{C_d \cdot 2 (L + W) \cdot gap}{A_{fan}} )^2 )$$
+k_leak(g) = 1 + (skirt.Cd * 2 * (skirt.L + skirt.W) * g / A_fan)^2
+p_fan  = p_need * k_leak(skirt.gap) -> Pa
+Q_leak = skirt.Cd * 2 * (skirt.L + skirt.W) * skirt.gap * sqrt(2 * p_need / rho)   # m³/s
+F_suck(g) = p_max / k_leak(g) * A_s
+speed_f = sqrt(p_fan / p_max) -> %         # fan speed, of full
+gap_max = cross(F_suck(g), g, F_fan, 0.5[mm], 8[mm]) -> mm       # the fan can't hold `F_fan` above this
+
+## Power
+P_fan   = p_fan * Q_leak / eta_f -> W
+I_fan   = P_fan / V_batt
+I_total = I_fan + I_motor                  # worst moment, end of the ramp
+C_need  = I_total / batt.Q * 1[h]                  # C rating
+V_sag   = I_total * R_supply -> mV
+t_on    = 5[s]                             # fan on per run (guess)
+Q_fan   = I_fan * t_on -> mAh
+d_ramp  = d_ff(v_flat, a_up) * V_batt / (V_batt - I_fan * R_supply) -> %   # throttle at the end of the ramp, fan running
+
+## Torque on the car
+# $$T = \frac{I_m}{2 \pi KV} + J \frac{\Delta \omega}{t}$$
+#
+# Opposite to the rotor's spin. No credit for the stator vanes, which take part of it back.
+fan    = {KV: 10600 / (60[s] * 1[V]), J: 4e-7[kg*m^2], drop: 10[%], t: 50[ms]}  # rotor inertia, speed drop when the drive motor pulls (guesses)
+Kt_f   = 1 / (2 * pi * fan.KV) -> [mN*m/A]
+w_fan  = 2 * pi * fan.KV * V_batt * speed_f -> [rad/s]              # no-load, so on the high side
+T_run  = Kt_f * I_fan / speed_f -> [mN*m]                             # steady
+T_sag  = fan.J * w_fan * fan.drop / fan.t -> [mN*m]               # battery sag slows the rotor
+T_spin = Kt_f * I_max -> [mN*m]                                       # spin-up, full current
+T_hold = mu * M_car * g0 * min(f_lay, 1 - f_lay) * L_wb -> [mN*m]     # tyres at standstill, no suction yet
+
+## Checks
+check "torque inside the allowance" T_run + T_sag < T_yaw
+check "spin-up can't turn the standing car" T_hold > 5 * T_spin
+check "throttle left with the fan running" d_ramp < 95[%]
+check "fan has twice the force needed" F_suck(skirt.gap) > 2 * F_fan
+check "skirt can lift to 3 mm" gap_max > 3[mm]
+check "a run uses under 5 % of the pack" Q_fan / batt.Q < 5[%]
+
+table "Skirt gap" g = 0.5[mm] .. 4[mm] step 0.5[mm] :
+    "most force" = F_suck(g) -> [N],
+    "fan speed" = sqrt(p_need * k_leak(g) / p_max) -> %,
+    current = p_need * k_leak(g) * skirt.Cd * 2 * (skirt.L + skirt.W) * g * sqrt(2 * p_need / rho) / (eta_f * V_batt) -> [A]

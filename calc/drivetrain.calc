@@ -1,170 +1,181 @@
 # Dragster drivetrain, traction and wheel sizing
+# Main sheet: the others read their numbers from here.
 
 ## Parts
-motor = {KV: 3500 / (60[s] * 1[V]), P_max: 120[W], I_peak: 19[A], shaft: 1.5[mm]}   # Rocket Gecko 2030 sensored, 3500 rpm/V
-esc   = {I_cont: 30[A]}                                                             # Rocket Mini18
-servo = {f: 333[Hz], deadband: 3[µs], span: 2000[µs], travel: 180[°], mass: 60[g]}  # DS3218, 180° version, 500 to 2500 µs
-batt  = {cells: 3, V_cell: 3.7[V], Q: 300[mAh]}                                     # 3S LiPo, nominal cell voltage
-gear  = {z_pinion: 10, module: 0.5[mm]}                                             # metal pinion on the 1.5 mm shaft
-rear  = {D: 50[mm], CS: 3[mm]}                                                      # driven wheels: diameter over the O-rings, O-ring cross-section
-front = {D: 36[mm], CS: 2[mm]}                                                      # steering wheels
-KV_shown     = motor.KV -> [Hz/V]
-travel_shown = servo.travel -> °
+motor = {  # Rocket Gecko 2030 sensored
+    KV:     3500 / (60[s] * 1[V]),
+    P_max:  120[W],
+    I_peak: 19[A],
+    shaft:  1.5[mm],
+    n_max:  50000 / 60[s],
+}
+esc   = {I_cont: 30[A], V_max: 8.4[V]}                                              # Rocket Mini18, HobbyKing: 1-2S
+servo = {  # DS3218, 180° version
+    f:        333[Hz],
+    deadband: 3[µs],
+    span:     2000[µs],
+    travel:   180[°],
+    mass:     60[g],
+}
+batt  = {cells: 2, V_cell: 3.7[V], Q: 300[mAh]}                                     # 2S LiPo
+gear  = {z_pinion: 15, module: 0.5[mm]}                                             # 15T so the motor body clears the axle
+rear  = {D: 50[mm], T: 3[mm], W: 12[mm]}   # over the tyre, rubber thickness and width
+front = {D: 36[mm], T: 3[mm], W: 8[mm]}
 
 ## Mass budget (from chassis/layout.scad: x forward, z up from the track, mm)
-x_r = -80[mm]                              # rear axle
-x_f = 70[mm]                               # front axle
-p_base    = {m: 45[g],  x: -5[mm],   z: 12[mm]}   # honeycomb plate
-p_rear    = {m: 45[g],  x: -80[mm],  z: 25[mm]}   # rear wheels, O-rings, axle, spur
-p_pod     = {m: 28[g],  x: -74[mm],  z: 24[mm]}   # rear pod: plate round the spur, bearing towers, bearings, motor plate
-p_motor   = {m: 9.3[g], x: -67[mm],  z: 32.6[mm]} # Rocket Gecko 2030
-p_esc     = {m: 12[g],  x: -40[mm],  z: 30[mm]}   # Mini18
-p_servo   = {m: servo.mass, x: -15[mm], z: 60[mm]} # DS3218 upside down, mid-car
-p_tower   = {m: 15[g],  x: -15[mm],  z: 42[mm]}   # servo tower
-p_front   = {m: 32[g],  x: 70[mm],   z: 18[mm]}   # beam, knuckles, front wheels (2 O-rings each), tie rod
-p_link    = {m: 4[g],   x: 30[mm],   z: 35[mm]}   # side drag link and its knuckle arm
-p_cam     = {m: 20[g],  x: 92[mm],   z: 50[mm]}   # camera piece + OV7725
-p_pcb     = {m: 20[g],  x: 39.5[mm], z: 24[mm]}   # robot PCB + Teensy, flat on the base in front of the servo (guess, not designed)
-p_deck    = {m: 3[g],   x: 39.5[mm],   z: 19[mm]}   # PCB stand-offs
-p_batt    = {m: 30[g],  x: -111[mm], z: 48[mm]}   # 3S 300 mAh behind the spur
-p_cradle  = {m: 8[g],   x: -111[mm], z: 35[mm]}   # battery cradle off the towers
-p_ballast = {m: 0[g],   x: -111[mm], z: 34[mm]}   # pocket under the battery, empty for now
-p_screws  = {m: 25[g],  x: -5[mm],   z: 10[mm]}   # M3 screws, wedges, nuts
-M_car = p_base.m + p_rear.m + p_pod.m + p_motor.m + p_esc.m + p_servo.m + p_tower.m + p_front.m +
-    p_link.m + p_cam.m + p_pcb.m + p_deck.m + p_batt.m + p_cradle.m + p_ballast.m + p_screws.m -> g
+# Masses are estimates until the parts are weighed.
+#
+# $$x_{cg} = \frac{\sum m_i x_i}{\sum m_i}$$
+x_r      = -80[mm]                         # rear axle
+x_f      = 70[mm]                          # front axle
+p_base   = {m: 45[g], x: -5[mm], z: 12[mm]}       # honeycomb plate
+p_rear   = {m: 45[g], x: -80[mm], z: 25[mm]}      # wheels, tyres, axle, spur
+p_pod    = {m: 28[g], x: -74[mm], z: 24[mm]}      # plate, bearing towers, bearings, motor plate
+p_motor  = {m: 9.3[g], x: -67[mm], z: 32.6[mm]}   # Rocket Gecko 2030
+p_esc    = {m: 12[g], x: -40[mm], z: 30[mm]}      # Mini18
+p_servo  = {m: servo.mass, x: -15[mm], z: 60[mm]}
+p_tower  = {m: 15[g], x: -15[mm], z: 42[mm]}
+p_front  = {m: 32[g], x: 70[mm], z: 18[mm]}       # beam, knuckles, wheels, tie rod
+p_link   = {m: 4[g], x: 30[mm], z: 35[mm]}        # drag link, knuckle arm
+p_cam    = {m: 20[g], x: 92[mm], z: 50[mm]}       # camera piece + OV7725
+p_pcb    = {m: 23[g], x: 39.5[mm], z: 23[mm]}     # PCB + Teensy + stand-offs, not designed yet (guess)
+p_batt   = {m: 20[g], x: -111[mm], z: 46[mm]}
+p_cradle = {m: 8[g], x: -111[mm], z: 35[mm]}
+p_screws = {m: 25[g], x: -5[mm], z: 10[mm]}       # screws, wedges, nuts
+p_fan    = {m: 48[g], x: -20[mm], z: 35[mm]}      # fan 26 g + its ESC 22 g, place not decided (guess)
+p_skirt  = {m: 15[g], x: -18[mm], z: 6[mm]}       # skirt and closed base (guess)
+M_car    = p_base.m + p_rear.m + p_pod.m + p_motor.m + p_esc.m + p_servo.m + p_tower.m + p_front.m +
+    p_link.m + p_cam.m + p_pcb.m + p_batt.m + p_cradle.m + p_screws.m + p_fan.m + p_skirt.m -> g
 Mx = p_base.m * p_base.x + p_rear.m * p_rear.x + p_pod.m * p_pod.x + p_motor.m * p_motor.x +
     p_esc.m * p_esc.x + p_servo.m * p_servo.x + p_tower.m * p_tower.x + p_front.m * p_front.x +
-    p_link.m * p_link.x + p_cam.m * p_cam.x + p_pcb.m * p_pcb.x + p_deck.m * p_deck.x +
-    p_batt.m * p_batt.x + p_cradle.m * p_cradle.x + p_ballast.m * p_ballast.x + p_screws.m * p_screws.x
+    p_link.m * p_link.x + p_cam.m * p_cam.x + p_pcb.m * p_pcb.x +
+    p_batt.m * p_batt.x + p_cradle.m * p_cradle.x + p_screws.m * p_screws.x + p_fan.m * p_fan.x + p_skirt.m * p_skirt.x
 Mz = p_base.m * p_base.z + p_rear.m * p_rear.z + p_pod.m * p_pod.z + p_motor.m * p_motor.z +
     p_esc.m * p_esc.z + p_servo.m * p_servo.z + p_tower.m * p_tower.z + p_front.m * p_front.z +
-    p_link.m * p_link.z + p_cam.m * p_cam.z + p_pcb.m * p_pcb.z + p_deck.m * p_deck.z +
-    p_batt.m * p_batt.z + p_cradle.m * p_cradle.z + p_ballast.m * p_ballast.z + p_screws.m * p_screws.z
-x_cg   = Mx / M_car -> mm
-z_cg   = Mz / M_car -> mm
-L_wb   = x_f - x_r -> mm
-f_lay  = (x_f - x_cg) / L_wb -> %          # static share on the rear axle
+    p_link.m * p_link.z + p_cam.m * p_cam.z + p_pcb.m * p_pcb.z +
+    p_batt.m * p_batt.z + p_cradle.m * p_cradle.z + p_screws.m * p_screws.z + p_fan.m * p_fan.z + p_skirt.m * p_skirt.z
+x_cg  = Mx / M_car -> mm
+z_cg  = Mz / M_car -> mm
+L_wb  = x_f - x_r -> mm
+f_lay = (x_f - x_cg) / L_wb -> %           # static share on the rear axle
+
+## Fan
+# Sized in `fan.calc`.
+F_fan  = 4[N]                              # downforce
+x_fan  = x_cg                              # centre of the skirt, on the CoG so the load split stays the same
+T_yaw  = 10[mN*m]                          # fan torque on the car, allowance checked in `fan.calc`
+F_side = 0.05[N]                           # side push from a crooked jet or uneven leak (guess)
 
 ## Car (from the mass budget)
-car = {mass: M_car, f_rear: f_lay, h_cg: z_cg, L_wb: L_wb, eta: 80[%]}   # eta: motor + gear efficiency
-mass_shown = car.mass -> g
+car = {  # eta: motor + gears, guess; k: fan force / weight
+    mass:   M_car,
+    f_rear: f_lay,
+    h_cg:   z_cg,
+    L_wb:   L_wb,
+    eta:    80[%],
+    k:      F_fan / (M_car * g0),
+    f_fan:  (x_f - x_fan) / L_wb,
+}
 
-## Run and environment
-d_run = 10[m]                              # track length
-t_run = 2[s]                               # target time over d_run
-v_top = 20[m/s]                            # no-load top speed to gear for
-mu    = 0.9                                # soft rubber on clean vinyl (assumed, not measured)
-fps   = 144[Hz]                            # camera frame rate (OV7725, as configured)
+## Run
+# Trapezoid, see `profile.calc`.
+d_run  = 10[m]
+t_run  = 2[s]
+a_up   = 9[m/s^2]
+v_flat = 7.5[m/s]
+a_dn   = 7.75[m/s^2]
+mu     = 1.2                               # target for cast 20A polyurethane on clean vinyl, not measured
+fps    = 144[Hz]                           # OV7725
 
 ## Uncertain inputs (for the worst case and Monte Carlo)
-car_t = {mass: car.mass ± 20[%], f_rear: car.f_rear ± 8.33[%], h_cg: car.h_cg ± 33.3[%], L_wb: car.L_wb, eta: car.eta ± 12.5[%]}   # same relative spreads as before: ±20 % mass, ±8.33 % rear share, ±33 % CoG height, 70 … 90 % eta
-mu_t  = mu ± 11.1[%]                       # 0.8 … 1.0
+car_t = {  # eta 70 … 90 %
+    mass:   car.mass ± 20[%],
+    f_rear: car.f_rear ± 8.33[%],
+    h_cg:   car.h_cg ± 33.3[%],
+    L_wb:   car.L_wb,
+    eta:    car.eta ± 12.5[%],
+    k:      car.k ± 20[%],
+    f_fan:  car.f_fan,
+}
+mu_t = mu ± 15[%]
 
-## Formulas
-a_grip_f(mu, c) = mu * g0 * c.f_rear / (1 - mu * c.h_cg / c.L_wb)     # grip limit with weight transfer
-t_best_f(mu, c) = sqrt(2 * d_run / a_grip_f(mu, c))                   # best time over d_run
-v_exit_f(mu, c) = sqrt(2 * d_run * a_grip_f(mu, c))                   # speed at the end of d_run
-I_motor_f(mu, c) = c.mass * a_grip_f(mu, c) * rear.D / 2 / (G_std * c.eta) * 2 * pi * motor.KV   # motor current at the grip limit
-P_motor_f(mu, c) = c.mass * a_grip_f(mu, c) * v_exit_f(mu, c) / c.eta                            # motor power at the exit
-groove_bottom(w) = w.D - 2 * w.CS
-oring_id(w, stretch) = groove_bottom(w) / (1 + stretch)
-
-## Run requirement (constant acceleration from rest)
-a_req    = 2 * d_run / t_run^2
-v_exit   = a_req * t_run
-t_to_top = v_top / a_req                   # time to reach v_top at a_req
-d_to_top = v_top^2 / (2 * a_req)           # distance to reach v_top at a_req
-
-## Grip limit, rear-wheel drive
-a_grip_static = mu * g0 * car.f_rear       # without weight transfer
-a_grip        = a_grip_f(mu, car)
-transfer      = a_grip * car.h_cg / (g0 * car.L_wb) -> %
-f_rear_dyn    = car.f_rear + transfer -> %
-t_best        = t_best_f(mu, car)
-v_exit_grip   = v_exit_f(mu, car)
-a_wheelie     = g0 * (1 - car.f_rear) * car.L_wb / car.h_cg
-
-## Force and power at the traction limit
-F_thrust = car.mass * a_grip
-P_wheel  = F_thrust * v_exit_grip          # at the end of the run
-P_motor  = P_wheel / car.eta
+## Grip, rear wheels only
+# $$a_{grip} = \frac{\mu g (f + k f_{fan})}{1 - \mu h / L} \qquad a_{rear} = \frac{\mu g (f + k f_{fan})}{1 + \mu h / L} \qquad a_{wheelie} = \frac{g (1 - f + k (1 - f_{fan})) L}{h}$$
+#
+# $f$: rear share of the weight, $k$: fan force / weight, $f_{fan}$: its rear share, $h$: CoG height, $L$: wheelbase
+a_grip_f(mu, c) = mu * g0 * (c.f_rear + c.k * c.f_fan) / (1 - mu * c.h_cg / c.L_wb)
+a_rear_f(mu, c) = mu * g0 * (c.f_rear + c.k * c.f_fan) / (1 + mu * c.h_cg / c.L_wb)
+a_grip    = a_grip_f(mu, car)              # speeding up
+a_rear    = a_rear_f(mu, car)              # braking
+use_up    = a_up / a_grip -> %
+use_dn    = a_dn / a_rear -> %
+a_wheelie = g0 * (1 - car.f_rear + car.k * (1 - car.f_fan)) * car.L_wb / car.h_cg
 
 ## Gearing
-V_batt      = batt.cells * batt.V_cell
-n_motor     = motor.KV * V_batt            # no-load, rev/s
-n_motor_rpm = n_motor * 60[s]
-n_wheel     = v_top / (pi * rear.D)        # wheel speed at v_top, rev/s
-n_wheel_rpm = n_wheel * 60[s]
-G           = n_motor / n_wheel            # reduction needed
-z_spur      = round(G * gear.z_pinion)
-G_std       = z_spur / gear.z_pinion
-v_top_std   = n_motor * pi * rear.D / G_std
-d_pinion    = gear.module * gear.z_pinion
-d_spur      = gear.module * z_spur
-clear_spur  = rear.D / 2 - d_spur / 2      # spur to track, spur on the rear axle
-G_4S        = motor.KV * 4 * batt.V_cell / n_wheel           # for comparison: same target on 4S
-table "Rear wheel size vs gearing (3S)" D = 40[mm] .. 65[mm] step 5[mm] :
-    reduction = n_motor * pi * D / v_top,
-    "wheel rpm" = v_top / (pi * D) * 60[s],
-    spur = round(n_motor * pi * D / v_top * gear.z_pinion),
-    "spur Ø" = round(n_motor * pi * D / v_top * gear.z_pinion) * gear.module -> mm,
-    clearance = D / 2 - round(n_motor * pi * D / v_top * gear.z_pinion) * gear.module / 2 -> mm
+# $$G = \frac{KV \cdot V_{batt} \cdot \pi D}{v_{top}}$$
+v_top      = 13.5[m/s]                     # no-load
+V_batt     = batt.cells * batt.V_cell
+n_motor    = motor.KV * V_batt             # no-load
+G          = n_motor * pi * rear.D / v_top
+z_spur     = round(G * gear.z_pinion)
+G_std      = z_spur / gear.z_pinion
+v_top_std  = n_motor * pi * rear.D / G_std
+d_pinion   = gear.module * gear.z_pinion
+d_spur     = gear.module * z_spur
+clear_spur = rear.D / 2 - d_spur / 2
 
-## Motor current at the traction limit
-Kt      = 1 / (2 * pi * motor.KV) -> [mN·m/A]
-T_wheel = F_thrust * rear.D / 2 -> [mN·m]
-T_motor = T_wheel / (G_std * car.eta) -> [mN·m]
-I_motor = T_motor / Kt
+## Motor current on the ramp
+# $$K_t = \frac{1}{2 \pi KV} \qquad I = \frac{m a r}{G \eta K_t}$$
+Kt = 1 / (2 * pi * motor.KV) -> [mN·m/A]
+I_f(c) = c.mass * a_up * rear.D / 2 / (G_std * c.eta) / Kt
+P_f(c) = c.mass * a_up * v_flat / c.eta
+I_motor = I_f(car)
+P_motor = P_f(car)
+E_run   = 0.5 * car.mass * v_flat^2 / car.eta -> mWh
 
-## Energy per run
-E_run = 0.5 * car.mass * v_exit_grip^2 / car.eta -> mWh
-Q_run = E_run / V_batt -> mAh
-
-## O-ring tyres
-stretch  = 5[%] -> %                       # O-ring ID smaller than the groove bottom
-exposed  = 50[%] -> %                      # part of the cross-section standing proud
-Db_rear  = groove_bottom(rear)             # groove bottom diameter
-ID_rear  = oring_id(rear, stretch)         # O-ring inner diameter to buy
-gd_rear  = (1 - exposed) * rear.CS         # groove depth
-fl_rear  = Db_rear + 2 * gd_rear           # flange diameter
-gw_rear  = 1.1 * rear.CS                   # groove width
-Db_front = groove_bottom(front)
-ID_front = oring_id(front, stretch)
-gd_front = (1 - exposed) * front.CS
-fl_front = Db_front + 2 * gd_front
-gw_front = 1.1 * front.CS
+## Tyres
+# Polyurethane Shore 20A, cast on the hub.
+D_hub_r = rear.D - 2 * rear.T
+D_hub_f = front.D - 2 * front.T
+Vol(w) = pi / 4 * (w.D^2 - (w.D - 2 * w.T)^2) * w.W
+V_tyres = 2 * (Vol(rear) + Vol(front)) -> [cm^3]
 
 ## Steering servo
 res_servo    = servo.deadband * servo.travel / servo.span -> °
-link         = {r_horn: 15[mm], arm: 7[mm]}       # layout.scad: horn radius, knuckle drag-link arm (y_kp - y_link)
-ratio_link   = link.r_horn / link.arm             # wheel degrees per servo degree (small angles)
+link         = {r_horn: 12[mm], arm: 10[mm]}      # link_side = out in layout.scad
+steer_need   = 15[°]                              # most wheel angle needed
+servo_need   = asin(link.arm / link.r_horn * sin(steer_need)) -> °
+ratio_link   = link.r_horn / link.arm             # wheel ° per servo °, small angles
 res_wheel    = res_servo * ratio_link -> °
 period_servo = 1 / servo.f -> ms
 
 ## Vision
-d_frame     = v_exit_grip / fps -> mm      # travel per frame at the exit speed
-d_frame_top = v_top / fps -> mm            # travel per frame at v_top
+d_frame = v_flat / fps -> mm
 
 ## Worst case over the uncertain inputs
 a_grip_t  = a_grip_f(mu_t, car_t)
-t_best_t  = t_best_f(mu_t, car_t)
-v_exit_t  = v_exit_f(mu_t, car_t)
-I_motor_t = I_motor_f(mu_t, car_t)
-P_motor_t = P_motor_f(mu_t, car_t)
+a_rear_t  = a_rear_f(mu_t, car_t)
+I_motor_t = I_f(car_t)
+P_motor_t = P_f(car_t)
 
 ## Checks
-check "10 m under 2 s (nominal)" t_best < t_run
-check "10 m under 2 s (worst case)" t_best_t < t_run
-check "front stays down" a_grip_t < 0.5 * a_wheelie
-check "geared speed has headroom over exit speed" v_top_std > 1.5 * v_exit_t
+check "20 % grip left on the ramp" use_up <= 80[%]
+check "20 % grip left braking" use_dn <= 80[%]
+check "grip for the ramp (worst case)" a_grip_t > a_up
+check "grip for the braking (worst case)" a_rear_t > a_dn
+check "front stays down" a_up < 0.5 * a_wheelie
+check "geared speed has headroom over the flat top" v_top_std > 1.5 * v_flat
+check "full pack under the ESC limit" batt.cells * 4.2[V] <= esc.V_max
+check "motor under its max speed" motor.KV * batt.cells * 4.2[V] < motor.n_max
 check "motor current under its peak" I_motor_t < motor.I_peak
-check "motor current under ESC rating" I_motor_t < esc.I_cont
+check "motor current under HobbyKing's 10 A" I_motor < 10[A]
 check "motor power under its rating" P_motor_t < motor.P_max
 check "spur clears the track" clear_spur > 5[mm]
 check "servo updates faster than the camera" servo.f > fps
 check "steering resolution under 0.5° (in °)" res_wheel / 1[°] < 0.5
+check "servo reaches the wheel angle needed (in °)" servo_need / 1[°] < 0.5 * servo.travel / 1[°]
+check "linkage fast enough for the controller" ratio_link >= 0.84      # limit from control.calc, servo at 5 V
 check "under 10 cm travel per frame" d_frame < 100[mm]
-check "a run uses under 2 % of the pack" Q_run / batt.Q < 2[%]
 
-## Spread of the 10 m time
-mc "10 m time" 5000 normal : t_best_t -> s, I_motor_t -> A, check t_best_t < t_run, check I_motor_t < motor.I_peak
+## Spread of the grip
+mc "Grip" 5000 normal : a_grip_t -> [m/s^2], a_rear_t -> [m/s^2], check a_grip_t > a_up, check a_rear_t > a_dn

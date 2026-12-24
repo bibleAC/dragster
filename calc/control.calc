@@ -1,0 +1,55 @@
+# Steering controller: LQR gains and estimator, sampled at the camera rate
+# Tune it in `lqr.calc`. Needs `lqr.calc`, `steering.calc`, `drivetrain.calc` and `matrix.calc`.
+#
+# $$u = -K z - \text{trim}$$
+#
+# $z$ = [$y$; $\psi$; $v_y$; $r$; $\delta$; $u_{k-1}$; $u_{k-2}$], with the last two counted as command + trim.
+use "lqr.calc"
+
+## Matrices at one speed
+# Stable when every pole in `p_K` and `p_e` is under 1.
+v_c = 5[m/s]                               # change this one
+F   = F_s(v_c)
+K   = K_z(v_c)
+p_K = abs(eig(F - G_s * K))
+F_e = F_t6(v_c)
+L_e = L_z(v_c)
+E_e = F_e * (eye(6) - L_e * C_e)
+p_e = abs(eig(E_e))
+
+## Everything together
+# States: [$z$; trim; estimation error of $x_t$]
+hat      = [[eye(6) - L_e * C_e]]
+trim_out = [[-1 - K * [[zeros(5, 1); 1; 1]]]]                   # also cancels the trim in the last two commands
+k6       = [[K * [[eye(5); zeros(2, 5)]], -trim_out]]
+top      = [[F - G_s * K, [[x5 * F_e * [[zeros(5, 1); 1]]; trim_out; 0]], G_s * k6 * hat]]
+A_all    = [[top; [[zeros(1, 7), 1, zeros(1, 6)]]; [[zeros(6, 8), F_e * hat]]]]
+X_0      = [[10[mm]; 1[°]; zeros(5, 1); trim_0; zeros(5, 1); trim_0]]
+
+## Is it stable?
+check "steering loop stable" max(p_K) < 1
+check "estimator stable" max(p_e) < 1
+
+## Recovering from a bad start
+# Starts 10 mm and 1° off, with an unknown servo trim. The servo speed limit is not in the model, so it is checked here.
+offs(k) = [[c_z, zeros(1, 7)]] * A_all^k * X_0
+servo(k) = [[zeros(1, 5), 1, zeros(1, 8)]] * A_all^k * X_0
+turned(k) = [[zeros(1, 4), 1, zeros(1, 9)]] * A_all^k * X_0 / ratio_link  # real servo angle
+rate(k) = abs(servo(k) - turned(k)) / tau_srv
+fastest   = max(rate(1), rate(2), rate(3), rate(4), rate(5), rate(6), rate(7), rate(8), rate(9), rate(10)) -> [°/s]
+ratio_min = ratio_link * fastest / w_srv                       # smallest ratio_link the servo can follow
+check "servo fast enough to follow (5 V)" fastest <= w_srv
+check "back within 2 mm after 0.4 s" abs(offs(58)) < 2[mm]
+plot "Line offset at the camera row, one point per frame" k = 0 .. 100 step 1 : offset = offs(k) -> mm
+plot "Servo command and position" k = 1 .. 100 step 1 : command = servo(k) -> °, position = turned(k) -> °
+plot "Servo speed needed" k = 1 .. 100 step 1 : needed = rate(k) -> [°/s], limit = w_srv -> [°/s]
+
+## Gains for every speed, for the firmware
+table "LQR gains vs speed" v = 1[m/s] .. 12[m/s] step 1[m/s] :
+    k_y = K_z(v) * [[1; zeros(6, 1)]] -> [°/mm],
+    k_psi = K_z(v) * [[0; 1; zeros(5, 1)]],
+    k_vy = K_z(v) * [[zeros(2, 1); 1; zeros(4, 1)]] -> [°*s/m],
+    k_r = K_z(v) * [[zeros(3, 1); 1; zeros(3, 1)]] -> [s],
+    k_delta = K_z(v) * [[zeros(4, 1); 1; zeros(2, 1)]],
+    k_u1 = K_z(v) * [[zeros(5, 1); 1; 0]],
+    k_u2 = K_z(v) * [[zeros(6, 1); 1]]

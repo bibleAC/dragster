@@ -1,0 +1,71 @@
+# Robustness: how wrong the guesses can be
+# Needs `lqr.calc`, `steering.calc`, `drivetrain.calc` and `matrix.calc`.
+#
+# The gains and the estimator stay as designed, only the real car changes. Stable when `rho` is under 1.
+use "lqr.calc"
+
+## Real car
+# $c$: tyre stiffness, $T$: servo lag, $m$: grip, $v$: speed, $a$: acceleration (< 0: rear brakes)
+Cr_r(c, m, a) = c * N_r(a) * sqrt(1 - (M_car * a / (m * N_r(a)))^2)
+A_r(Cf, Cr, T, v) = [[
+    0, v, 1, 0, 0;
+    0, 0, 0, 1, 0;
+    0, 0, -(Cf + Cr) / (M_car * v), -v - (a_f * Cf - b_r * Cr) / (M_car * v), Cf / M_car;
+    0, 0, -(a_f * Cf - b_r * Cr) / (I_z * v), -(a_f^2 * Cf + b_r^2 * Cr) / (I_z * v), a_f * Cf / I_z;
+    0, 0, 0, 0, -1 / T]]
+AB_r(c, T, m, v, a) = [[A_r(c * N_f(a), Cr_r(c, m, a), T, v), [[zeros(4, 1); ratio_link / T]]; zeros(1, 5), 0[1/s]]]
+
+## Real car + designed controller
+# States: [$z$; predicted $x_t$]. `M_of` is everything that runs on the Teensy.
+k6_of(K) = [[K * [[eye(5); zeros(2, 5)]], 1 + K * [[zeros(5, 1); 1; 1]]]]
+C_x = C_e * [[[[eye(5), zeros(5, 2)]]; zeros(1, 7)]]
+u2z = [[zeros(5, 7); [[zeros(2, 5), eye(2)]]]]
+M_top(K, L) = G_s * [[-K * u2z - k6_of(K) * L * C_x, -k6_of(K) * (eye(6) - L * C_e)]]
+M_bot(L, Fe, F) = [[Fe * L * C_x + [[[[eye(5), zeros(5, 2)]] * F * u2z; zeros(1, 7)]], Fe * (eye(6) - L * C_e)]]
+M_of(v) = [[M_top(K_z(v), L_z(v)); M_bot(L_z(v), F_t6(v), F_s(v))]]
+rho(AB, M) = max(abs(eig(M + [[[[F_of(AB), zeros(7, 6)]]; zeros(6, 13)]])))
+v_a   = 5[m/s]
+v_b   = v_flat
+M_a   = M_of(v_a)
+M_b   = M_of(v_b)
+rho_a = rho(AB_r(c_tyre, tau_srv, mu, v_a, a_up), M_a)
+rho_b = rho(AB_r(c_tyre, tau_srv, mu, v_b, a_up), M_b)
+
+check "designed car stable" max(rho_a, rho_b) < 1
+
+## Limits, one wrong guess at a time
+# At `v_b`, where the margins are smallest. Unstable beyond these.
+c_lo  = 8                                  # low end of the tyre guess
+m_lo  = 1.0                                # low end of mu_t
+c_min = cross(rho(AB_r(c, tau_srv, mu, v_b, a_up), M_b), c, 1, 5, 15)
+T_max = cross(rho(AB_r(c_tyre, T, mu, v_b, a_up), M_b), T, 1, 20[ms], 80[ms]) -> ms
+m_min = cross(rho(AB_r(c_tyre, tau_srv, m, v_b, a_up), M_b), m, 1, 0.67, 1.2)
+a_brk = cross(rho(AB_r(c_tyre, tau_srv, mu, v_b, -a), M_b), a, 1, 1[m/s^2], 0.99 * a_rear) -> [m/s^2]        # hardest rear braking that stays straight
+
+## Several wrong at once
+rho_cm = rho(AB_r(c_lo, tau_srv, m_lo, v_b, a_up), M_b)
+c_cm   = cross(rho(AB_r(c, tau_srv, m_lo, v_b, a_up), M_b), c, 1, 5, 30)   # softest tyres allowed with low grip
+
+## Checks
+check "straight while braking, 10 % to spare" a_brk > 1.1 * a_dn
+check "stable with soft tyres" c_min < c_lo
+check "stable with a servo twice as slow" T_max > 2 * tau_srv
+check "stable with low grip" m_min < m_lo
+check "stable with soft tyres and low grip together" rho_cm < 1
+
+## rho against each guess
+table "Tyre stiffness" c = 5 .. 30 step 2.5 :
+    "5 m/s" = rho(AB_r(c, tau_srv, mu, v_a, a_up), M_a),
+    "flat top" = rho(AB_r(c, tau_srv, mu, v_b, a_up), M_b)
+table "Servo lag" T = 10[ms] .. 80[ms] step 10[ms] :
+    "5 m/s" = rho(AB_r(c_tyre, T, mu, v_a, a_up), M_a),
+    "flat top" = rho(AB_r(c_tyre, T, mu, v_b, a_up), M_b)
+table "Grip" m = 0.7 .. 1.3 step 0.1 :
+    "5 m/s" = rho(AB_r(c_tyre, tau_srv, m, v_a, a_up), M_a),
+    "flat top" = rho(AB_r(c_tyre, tau_srv, m, v_b, a_up), M_b)
+
+## Braking with the rear wheels
+table "Braking, rho and the yaw pole without steering" a = 0[m/s^2] .. 0.99 * a_rear step 0.5[m/s^2] :
+    "5 m/s" = rho(AB_r(c_tyre, tau_srv, mu, v_a, -a), M_a),
+    "flat top" = rho(AB_r(c_tyre, tau_srv, mu, v_b, -a), M_b),
+    "flat top, no steering" = yaw_pole(v_b, -a) -> [1/s]

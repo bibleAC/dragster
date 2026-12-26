@@ -8,10 +8,12 @@
 QueueHandle_t free_q;
 QueueHandle_t log_q;
 TaskHandle_t vision_task_handle;
+EventGroupHandle_t run_events;
 
 static DMAMEM log_buf_t pool[LOG_POOL] __attribute__((aligned(32)));
 
 static StaticQueue_t free_q_buf, log_q_buf;
+static StaticEventGroup_t run_events_buf;
 static uint8_t free_q_storage[LOG_POOL * sizeof(log_buf_t *)];
 static uint8_t log_q_storage[LOG_QUEUE_LEN * sizeof(log_msg_t)];
 
@@ -103,6 +105,7 @@ void setup(void) {
         have_sd ? "ok" : "missing (no logging)"
     );
 
+    run_events = xEventGroupCreateStatic(&run_events_buf);
     free_q = xQueueCreateStatic(
         LOG_POOL,
         sizeof(log_buf_t *),

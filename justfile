@@ -131,6 +131,35 @@ fw-compiledb:
 clean:
     rm -rf build out
 
+test-packet:
+    mkdir -p build
+    {{cc}} {{dbg}} -Ilib/packet host/test_packet/test_packet.c lib/packet/packet.c -o build/test_packet
+    ./build/test_packet
+    
+
+test-ota:
+    mkdir -p build
+    {{cc}} {{dbg}} -Ilib/packet -Ilib/ota host/test_ota/test_ota.c lib/ota/ota.c -o build/test_ota
+    ./build/test_ota
+    
+test-ota-tx:
+    mkdir -p build
+    {{cc}} {{dbg}} -Ilib/packet -Ilib/ota host/test_ota_tx/test_ota_tx.c lib/ota/ota_tx.c lib/ota/ota.c lib/packet/packet.c -o build/test_ota_tx
+    ./build/test_ota_tx
+    
+
+fake-teensy *args:
+    mkdir -p build
+    {{cc}} {{dbg}} -Ilib/packet -Ilib/ota host/fake_teensy/fake_teensy.c lib/ota/ota.c lib/packet/packet.c -o build/fake_teensy
+    ./build/fake_teensy {{args}}
+
+test-hex:
+    cd host/ota && zig build test --summary all
+
+ota *args:
+    cd host/ota && zig build -Doptimize=ReleaseSafe
+    ./host/ota/zig-out/bin/ota {{args}}
+    
 # Run every calc sheet: failed checks and errors, then a total.
 calc-check:
     #!/usr/bin/env bash

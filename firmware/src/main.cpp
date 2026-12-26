@@ -19,8 +19,7 @@ static uint8_t log_q_storage[LOG_QUEUE_LEN * sizeof(log_msg_t)];
 #define LOG_STACK 2048
 #define USB_STACK 1024
 static StaticTask_t vision_tcb, log_tcb, usb_tcb;
-static StackType_t vision_stack[VISION_STACK], log_stack[LOG_STACK],
-    usb_stack[USB_STACK];
+static StackType_t vision_stack[VISION_STACK], log_stack[LOG_STACK], usb_stack[USB_STACK];
 
 sccb_dev_t camera_sccb;
 
@@ -52,6 +51,36 @@ static void camera_init(void) {
   capture_init(); /* capture_start() is up to the vision task */
 }
 
+// Checks that uart is working on the teensy side 
+static void uart_loopback_test(void){
+	static uint8_t buf[1024]; 
+	Serial1.addMemoryForRead(buf, sizeof(buf)); 
+	Serial1.begin(115200); 
+	
+	// Clear Buffer
+	while (Serial1.available() > 0) Serial1.read();
+
+	// Send 0 - 256 to Serial  
+	for(int i = 0; i <= 255; i++){
+		Serial1.write((char) i);
+	}
+	
+	// Check all got received 
+	int got = 0, wrong = 0; 
+	const uint32_t t0 = millis(); 
+
+	while( got < 256 && millis() - t0 < 100){
+		if(Serial1.available() > 0) {
+			if(Serial1.read() != got) wrong++; 
+			got++; 
+		}
+	}
+
+	// Check all got received 
+	Serial1.printf("Got: %d/256 | Wrong: %d/256", got, wrong);
+}
+// 
+
 void setup(void) {
   Serial.begin(0);
   const uint32_t t0 = millis();
@@ -80,6 +109,9 @@ void setup(void) {
 
   Serial.printf("FreeRTOS %s, starting tasks\n", tskKERNEL_VERSION_NUMBER);
   Serial.flush();
+  // Serial1 - Loopback test  
+  uart_loopback_test(); 
+
   vTaskStartScheduler(); /* does not return */
 }
 

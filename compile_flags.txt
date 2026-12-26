@@ -9,3 +9,5 @@
 -Ihost/common
 -Ilib/runlog
 -Ihost/view
+-Ilib/packet
+-Ilib/ota

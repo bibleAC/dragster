@@ -14,8 +14,7 @@ void ota_tx_init(ota_tx_t *tx, const uint8_t *image, uint32_t size) {
     tx->size = size;
 
     size_t chunks = size / OTA_CHUNK;
-    if(size % OTA_CHUNK != 0)
-        chunks++;
+    if(size % OTA_CHUNK != 0) chunks++;
 
     if(size == 0 || chunks > 65535) {
         tx->state = OTA_TX_FAILED;
@@ -32,8 +31,10 @@ bool ota_tx_poll(ota_tx_t *tx, uint32_t now_ms, packet_t *out) {
     if(tx->waiting && (now_ms - tx->sent_ms) < OTA_TX_RETRY_MS)
         return false;
 
-    uint32_t limit =
-        (tx->state == OTA_TX_START) ? OTA_TX_START_TRIES : OTA_TX_TRIES;
+    uint32_t limit = (tx->state == OTA_TX_START) ?
+        OTA_TX_START_TRIES :
+        OTA_TX_TRIES;
+
     if(tx->tries >= limit) {
         tx->state = OTA_TX_FAILED;
         tx->error = OTA_ERR_TIMEOUT;
@@ -68,12 +69,9 @@ bool ota_tx_poll(ota_tx_t *tx, uint32_t now_ms, packet_t *out) {
 }
 
 void ota_tx_reply(ota_tx_t *tx, const packet_t *in) {
-    if(tx->waiting == false)
-        return;
-    if(tx->state == OTA_TX_DONE || tx->state == OTA_TX_FAILED)
-        return;
-    if(!(in->type == OTA_ACK || in->type == OTA_NAK))
-        return;
+    if(tx->waiting == false) return;
+    if(tx->state == OTA_TX_DONE || tx->state == OTA_TX_FAILED) return;
+    if(!(in->type == OTA_ACK || in->type == OTA_NAK)) return;
 
     uint8_t sent = 0;
     uint16_t seq = 0;
@@ -92,8 +90,7 @@ void ota_tx_reply(ota_tx_t *tx, const packet_t *in) {
             break;
     }
 
-    if(in->len < 1 || in->data[0] != sent || in->seq != seq)
-        return;
+    if(in->len < 1 || in->data[0] != sent || in->seq != seq) return;
 
     if(in->type == OTA_NAK) {
         tx->state = OTA_TX_FAILED;

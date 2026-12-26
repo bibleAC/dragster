@@ -22,6 +22,8 @@ Diagnostics:
     - ovl_diff_return_type
     # Same headers disagree on throw()/noexcept for some C functions; GCC accepts it.
     - mismatched_exception_spec
+  Includes:
+    IgnoreHeader: [arduino_freertos\.h, FreeRTOS\.h]
 ---
 # Native unit tests: clangd borrows flags from a cross-compiled file,
 # so swap in the host compiler and C mode.

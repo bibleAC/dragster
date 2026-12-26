@@ -1,8 +1,22 @@
 BasedOnStyle: LLVM
 IndentWidth: 4
-ColumnLimit: 0
+ColumnLimit: 70
 PointerAlignment: Right
 SpaceBeforeParens: Never
+SpaceAfterCStyleCast: true
 IndentCaseLabels: true
 AllowShortIfStatementsOnASingleLine: WithoutElse
 SortIncludes: Never
+ReflowComments: false
+
+# Over 70 columns: one argument per line, ")" on its own line
+AlignAfterOpenBracket: BlockIndent
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+PenaltyBreakAssignment: 1000
+AllowShortBlocksOnASingleLine: Empty
+PenaltyReturnTypeOnItsOwnLine: 1000
+BreakBeforeTernaryOperators: false
+AlignOperands: DontAlign

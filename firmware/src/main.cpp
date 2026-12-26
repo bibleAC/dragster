@@ -20,7 +20,10 @@ static uint8_t log_q_storage[LOG_QUEUE_LEN * sizeof(log_msg_t)];
 #define USB_STACK 1024
 #define RADIO_STACK 1024
 static StaticTask_t vision_tcb, log_tcb, usb_tcb, radio_tcb;
-static StackType_t vision_stack[VISION_STACK], log_stack[LOG_STACK], usb_stack[USB_STACK], radio_stack[RADIO_STACK];
+static StackType_t vision_stack[VISION_STACK];
+static StackType_t log_stack[LOG_STACK];
+static StackType_t usb_stack[USB_STACK];
+static StackType_t radio_stack[RADIO_STACK];
 
 sccb_dev_t camera_sccb;
 
@@ -40,9 +43,13 @@ static void camera_init(void) {
     analogWrite(XCLK_PIN, 128);
     delay(10);
 
-    const sccb_err_t sccb_ret = sccb_init(&camera_sccb, &Wire2, OV7725_SCCB_ADDR, 100000);
-    if(sccb_ret != SCCB_OK)
-        fail(sccb_strerror(sccb_ret));
+    const sccb_err_t sccb_ret = sccb_init(
+        &camera_sccb,
+        &Wire2,
+        OV7725_SCCB_ADDR,
+        100000
+    );
+    if(sccb_ret != SCCB_OK) fail(sccb_strerror(sccb_ret));
 
     char why[96];
     if(ov7725_init(&camera_sccb, why, sizeof why) != OV7725_OK)
@@ -63,7 +70,7 @@ static void uart_loopback_test(void) {
 
     // Send 0 - 256 to Serial
     for(int i = 0; i <= 255; i++) {
-        Serial1.write((char)i);
+        Serial1.write((char) i);
     }
 
     // Check all got received
@@ -86,31 +93,74 @@ static void uart_loopback_test(void) {
 void setup(void) {
     Serial.begin(0);
     const uint32_t t0 = millis();
-    while(!Serial.dtr() && millis() - t0 < 1500) {
-    } /* let a PC see the boot messages */
-    if(CrashReport)
-        Serial.print(CrashReport);
+    while(!Serial.dtr() && millis() - t0 < 1500) {}
+    if(CrashReport) Serial.print(CrashReport);
 
     camera_init();
     const bool have_sd = log_init();
-    Serial.printf("camera ok, SD %s\n", have_sd ? "ok" : "missing (no logging)");
+    Serial.printf(
+        "camera ok, SD %s\n",
+        have_sd ? "ok" : "missing (no logging)"
+    );
 
-    free_q = xQueueCreateStatic(LOG_POOL, sizeof(log_buf_t *), free_q_storage,
-                                &free_q_buf);
-    log_q = xQueueCreateStatic(LOG_QUEUE_LEN, sizeof(log_msg_t), log_q_storage,
-                               &log_q_buf);
+    free_q = xQueueCreateStatic(
+        LOG_POOL,
+        sizeof(log_buf_t *),
+        free_q_storage,
+        &free_q_buf
+    );
+    log_q = xQueueCreateStatic(
+        LOG_QUEUE_LEN,
+        sizeof(log_msg_t),
+        log_q_storage,
+        &log_q_buf
+    );
     for(int i = 0; i < LOG_POOL; i++) {
         log_buf_t *b = &pool[i];
         xQueueSend(free_q, &b, 0);
     }
 
-    vision_task_handle = xTaskCreateStatic(vision_task, "vision", VISION_STACK,
-                                           NULL, 4, vision_stack, &vision_tcb);
-    xTaskCreateStatic(log_task, "log", LOG_STACK, NULL, 2, log_stack, &log_tcb);
-    xTaskCreateStatic(usb_task, "usb", USB_STACK, NULL, 1, usb_stack, &usb_tcb);
-    xTaskCreateStatic(radio_task, "Radio", RADIO_STACK, NULL, 1, radio_stack, &radio_tcb);
+    vision_task_handle = xTaskCreateStatic(
+        vision_task,
+        "vision",
+        VISION_STACK,
+        NULL,
+        4,
+        vision_stack,
+        &vision_tcb
+    );
+    xTaskCreateStatic(
+        log_task,
+        "log",
+        LOG_STACK,
+        NULL,
+        2,
+        log_stack,
+        &log_tcb
+    );
+    xTaskCreateStatic(
+        usb_task,
+        "usb",
+        USB_STACK,
+        NULL,
+        1,
+        usb_stack,
+        &usb_tcb
+    );
+    xTaskCreateStatic(
+        radio_task,
+        "Radio",
+        RADIO_STACK,
+        NULL,
+        1,
+        radio_stack,
+        &radio_tcb
+    );
 
-    Serial.printf("FreeRTOS %s, starting tasks\n", tskKERNEL_VERSION_NUMBER);
+    Serial.printf(
+        "FreeRTOS %s, starting tasks\n",
+        tskKERNEL_VERSION_NUMBER
+    );
     Serial.flush();
 
     // Serial1 - Loopback test

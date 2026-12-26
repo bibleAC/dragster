@@ -200,18 +200,19 @@ plot_range :: proc(sm: ^Samples, v0, v1: f32, lo, hi: ^f32) {
 plot_line :: proc(r: ^sdl.Renderer, sm: ^Samples, color: sdl.Color, area: sdl.FRect, v0, v1, lo, hi: f32) {
 	span := hi - lo
 	n := smp_count(sm)
-	sdl.SetRenderDrawColor(r, color.r, color.g, color.b, 255)
 	cols := int(area.w)
-	have_prev := false
-	prev_x, prev_y: f32
+	pts := make([dynamic]sdl.FPoint, 0, 4 * cols, context.temp_allocator)
 	i := smp_first(sm, v0)
 	for c in 0 ..< cols {
 		ta := v0 + (v1 - v0) * f32(c) / f32(cols)
 		tb := v0 + (v1 - v0) * f32(c + 1) / f32(cols)
 		clo, chi := math.INF_F32, math.NEG_INF_F32
 		cfirst, clast := math.nan_f32(), math.nan_f32()
-		for i < n && (math.is_nan(smp_t(sm, i)) || smp_t(sm, i) < tb) {
+		for i < n {
 			t := smp_t(sm, i)
+			if math.is_nan(t) == false && t >= tb {
+				break
+			}
 			v := smp_v(sm, i)
 			if math.is_nan(t) == false && t >= ta && math.is_nan(v) == false {
 				if math.is_nan(cfirst) {
@@ -227,14 +228,14 @@ plot_line :: proc(r: ^sdl.Renderer, sm: ^Samples, color: sdl.Color, area: sdl.FR
 			continue
 		}
 		x := area.x + f32(c)
-		yf := area.y + area.h * (hi - cfirst) / span
-		if have_prev {
-			sdl.RenderLine(r, prev_x, prev_y, x, yf)
-		}
-		sdl.RenderLine(r, x, area.y + area.h * (hi - chi) / span, x, area.y + area.h * (hi - clo) / span)
-		prev_x = x
-		prev_y = area.y + area.h * (hi - clast) / span
-		have_prev = true
+		append(&pts, sdl.FPoint{x, area.y + area.h * (hi - cfirst) / span})
+		append(&pts, sdl.FPoint{x, area.y + area.h * (hi - chi) / span})
+		append(&pts, sdl.FPoint{x, area.y + area.h * (hi - clo) / span})
+		append(&pts, sdl.FPoint{x, area.y + area.h * (hi - clast) / span})
+	}
+	if len(pts) >= 2 {
+		sdl.SetRenderDrawColor(r, color.r, color.g, color.b, 255)
+		sdl.RenderLines(r, raw_data(pts), i32(len(pts)))
 	}
 }
 
@@ -327,13 +328,18 @@ histo_draw :: proc(r: ^sdl.Renderer, hs: ^Histo, area: sdl.FRect, threshold: int
 	}
 	top := math.sqrt(f32(hs.peak))
 	bw := area.w / 256
+	bars: [256]sdl.FRect
+	nb := 0
 	for v in 0 ..< 256 {
 		if hs.bin[v] == 0 {
 			continue
 		}
 		bh := max(1, area.h * math.sqrt(f32(hs.bin[v])) / top)
-		fill(r, {area.x + bw * f32(v), area.y + area.h - bh, max(1, bw), bh}, MUTED)
+		bars[nb] = {area.x + bw * f32(v), area.y + area.h - bh, max(1, bw), bh}
+		nb += 1
 	}
+	sdl.SetRenderDrawColor(r, MUTED.r, MUTED.g, MUTED.b, 255)
+	sdl.RenderFillRects(r, &bars[0], i32(nb))
 	if threshold >= 0 {
 		fill(r, {area.x + bw * f32(threshold) - 1, area.y, 2, area.h}, AMBER)
 	}

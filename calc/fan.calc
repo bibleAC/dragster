@@ -6,14 +6,14 @@ use "speed.calc"
 # Pichler Thrust 30 mm, KV 10600, 2S: 191 g of thrust in free air, 28 A at full power (shop page).
 T_max = 0.191[kg] * g0
 I_max = 28[A]
-A_fan = pi / 4 * ((30[mm])^2 - (12[mm])^2) -> mm^2              # 12 mm hub (guess)
+A_fan = pi / 4 * ((28[mm])^2 - (12[mm])^2) -> mm^2              # 30 mm outside (shop), 1 mm wall and 12 mm hub (guesses)
 v_jet = sqrt(T_max / (rho * A_fan))
 p_max = rho * v_jet^2 / 2 -> Pa            # pressure at full power, estimated from the thrust
 eta_f = p_max * v_jet * A_fan / (V_batt * I_max) -> %
 
 ## Skirt
-skirt  = {L: 110[mm], W: 70[mm], gap: 1.5[mm], Cd: 0.6}         # gap to the track, leak coefficient
-A_s    = skirt.L * skirt.W -> cm^2
+skirt  = {L: 118.7[mm], W: 70[mm], A: 7810[mm^2], gap: 1.5[mm], Cd: 0.6}  # layout.scad, area without the spur notch; leak coefficient is a guess
+A_s    = skirt.A -> cm^2
 p_need = F_fan / A_s -> Pa
 
 ## Leak

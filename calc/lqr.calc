@@ -5,7 +5,7 @@ use "steering.calc"
 ## Design choices
 # Tune with `w_max`: the wheel angle that is worth `y_max` of line offset.
 y_max   = 10[mm]
-w_max   = 3.5[°]                           # bigger = steers harder
+w_max   = 4[°]                             # bigger = steers harder
 u_max   = w_max / ratio_link -> °          # as a servo angle
 n_px    = 0.7                              # offset noise, px
 n_head  = 0.4[°]                           # heading noise

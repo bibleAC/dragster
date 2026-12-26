@@ -21,3 +21,4 @@ host/zview/zig-out/
 *.kicad_prl
 firmware/compile_commands.json
 firmware/.vscode/
+host/ota/zig-out/

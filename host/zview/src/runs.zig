@@ -5,6 +5,10 @@ const ui = @import("ui.zig");
 const input = @import("input.zig");
 const fmt = @import("fmt.zig");
 const source = @import("source.zig");
+const tune = @import("tune.zig");
+
+const config_path = "params/viewer.txt";
+const log = std.log.scoped(.runs);
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -97,6 +101,12 @@ pub const Menu = struct {
     area: ui.Rect = std.mem.zeroes(ui.Rect),
     item: [menu_rows]ui.Rect = undefined,
     rows: usize = 0,
+    dir: fmt.Text(512) = .init("runs"),
+    edit: fmt.Text(512) = .{},
+    editing: bool = false,
+    dir_bad: bool = false,
+    dir_row: ui.Rect = std.mem.zeroes(ui.Rect),
+    home: []const u8 = "",
 
     pub fn deinit(m: *Menu, gpa: Allocator) void {
         m.list.deinit(gpa);
@@ -107,8 +117,9 @@ pub const Menu = struct {
     }
 
     pub fn openFor(m: *Menu, gpa: Allocator, io: Io, for_: For, current: []const u8) void {
-        scan(gpa, io, &m.list, "runs");
+        scan(gpa, io, &m.list, m.dir.slice());
         m.open = true;
+        m.editing = false;
         m.for_ = for_;
         m.n_extra = 1;
         m.hover = 0;
@@ -130,6 +141,33 @@ pub const Menu = struct {
     pub fn event(m: *Menu, gpa: Allocator, io: Io, e: input.Event, b_allowed: bool, a_path: []const u8, b_path: []const u8, picked: *?Picked) bool {
         picked.* = null;
         const n = m.entries();
+        if (m.open and m.editing) {
+            switch (e) {
+                .char => |ch| {
+                    if (ch >= ' ' and ch < 127 and m.edit.len < m.edit.buf.len) {
+                        m.edit.buf[m.edit.len] = @intCast(ch);
+                        m.edit.len += 1;
+                        m.dir_bad = false;
+                    }
+                    return true;
+                },
+                .key => |k| {
+                    switch (k.key) {
+                        rl.KEY_BACKSPACE => {
+                            m.edit.len -|= 1;
+                            m.dir_bad = false;
+                        },
+                        rl.KEY_ENTER, rl.KEY_KP_ENTER => m.applyEdit(gpa, io),
+                        rl.KEY_ESCAPE => m.editing = false,
+                        rl.KEY_TAB => m.complete(io),
+                        else => {},
+                    }
+                    return true;
+                },
+                .down => m.editing = false,
+                else => return true,
+            }
+        }
         if (m.open) {
             const rows = @max(m.rows, 1);
             switch (e) {
@@ -140,6 +178,10 @@ pub const Menu = struct {
                     return true;
                 },
                 .down => |b| {
+                    if (b.button == .left and ui.inRect(m.dir_row, b.x, b.y)) {
+                        m.startEdit();
+                        return true;
+                    }
                     if (b.button == .left) {
                         for (0..m.rows) |i| {
                             if (ui.inRect(m.item[i], b.x, b.y)) picked.* = .{ .path = m.entryPath(m.first + i), .for_ = m.for_ };
@@ -167,6 +209,7 @@ pub const Menu = struct {
                         m.open = false;
                     }
                     if (key == rl.KEY_ESCAPE or key == rl.KEY_O or key == rl.KEY_B) m.open = false;
+                    if (key == rl.KEY_TAB or key == rl.KEY_F) m.startEdit();
                     if (m.hover < m.first) m.first = m.hover;
                     if (m.hover >= m.first + rows) m.first = m.hover - rows + 1;
                     return true;
@@ -198,16 +241,18 @@ pub const Menu = struct {
         m.clampFirst(rows);
         m.rows = rows;
 
-        m.area = ui.rect(box.x, top, box.width, ih * @as(f32, @floatFromInt(rows)) + 8 + ui.line_h * 2);
+        m.area = ui.rect(box.x, top, box.width, ih * @as(f32, @floatFromInt(rows + 1)) + 10 + ui.line_h * 2);
         ui.fillRect(m.area, ui.surface_low);
         ui.frame(m.area, ui.line_col);
+        m.drawDir(x, x_right, ih);
+        const list_y = m.area.y + ih + 2;
 
         var lb: [160]u8 = undefined;
         var rb: [64]u8 = undefined;
         const current = if (m.for_ == .a) a_path else b_path;
         for (0..rows) |row| {
             const i = m.first + row;
-            m.item[row] = ui.rect(m.area.x + 1, m.area.y + 2 + ih * @as(f32, @floatFromInt(row)), m.area.width - 2, ih);
+            m.item[row] = ui.rect(m.area.x + 1, list_y + 2 + ih * @as(f32, @floatFromInt(row)), m.area.width - 2, ih);
             if (i == m.hover) ui.fillRect(m.item[row], ui.hover);
             const ty = m.item[row].y + 3;
             if (i < m.n_extra) {
@@ -226,10 +271,10 @@ pub const Menu = struct {
             if (sameFileCached(io, ri.path.slice(), current)) ui.textRight(x_right, ty, ui.amber, "*");
         }
 
-        const dy = m.area.y + 6 + ih * @as(f32, @floatFromInt(rows));
+        const dy = list_y + 6 + ih * @as(f32, @floatFromInt(rows));
         ui.hline(m.area.x + 4, m.area.x + m.area.width - 4, dy - 2, ui.line_soft);
         if (n == m.n_extra) {
-            ui.text(x, dy + 2, ui.faint, "no run logs in runs/");
+            ui.text(x, dy + 2, ui.faint, fmt.str(&lb, "no run logs in {s}/", .{fmt.clip(m.dir.slice(), 40)}));
         } else if (m.hover >= m.n_extra and m.hover < n) {
             const ri = &m.list.items[m.hover - m.n_extra];
             var wb: [32]u8 = undefined;
@@ -241,6 +286,105 @@ pub const Menu = struct {
         } else {
             ui.text(x, dy + 2, ui.faint, fmt.str(&lb, "{d} runs, newest first", .{m.list.items.len}));
         }
+    }
+
+    fn startEdit(m: *Menu) void {
+        m.edit = m.dir;
+        m.editing = true;
+        m.dir_bad = false;
+    }
+
+    fn expand(m: *const Menu, buf: []u8, path: []const u8) []const u8 {
+        if (std.mem.startsWith(u8, path, "~") and m.home.len > 0) return fmt.str(buf, "{s}{s}", .{ m.home, path[1..] });
+        return path;
+    }
+
+    fn applyEdit(m: *Menu, gpa: Allocator, io: Io) void {
+        var buf: [512]u8 = undefined;
+        var path = m.expand(&buf, m.edit.slice());
+        while (path.len > 1 and path[path.len - 1] == '/') path = path[0 .. path.len - 1];
+        const st = Io.Dir.cwd().statFile(io, path, .{}) catch {
+            m.dir_bad = true;
+            return;
+        };
+        if (st.kind != .directory) {
+            m.dir_bad = true;
+            return;
+        }
+        m.dir.set(path);
+        m.editing = false;
+        m.saveDir(io) catch |err| log.err("{s}: {t}", .{ config_path, err });
+        scan(gpa, io, &m.list, m.dir.slice());
+        m.hover = 0;
+        m.first = 0;
+    }
+
+    fn complete(m: *Menu, io: Io) void {
+        const typed = m.edit.slice();
+        const slash = std.mem.lastIndexOfScalar(u8, typed, '/');
+        const head = if (slash) |i| typed[0 .. i + 1] else "";
+        const prefix = typed[head.len..];
+        var hb: [512]u8 = undefined;
+        const parent = if (head.len == 0) "." else m.expand(&hb, head);
+        var dir = Io.Dir.cwd().openDir(io, parent, .{ .iterate = true }) catch return;
+        defer dir.close(io);
+        var common: fmt.Text(256) = .{};
+        var matches: usize = 0;
+        var it = dir.iterate();
+        while (it.next(io) catch null) |e| {
+            if (e.kind != .directory and e.kind != .sym_link) continue;
+            if (std.mem.startsWith(u8, e.name, prefix) == false) continue;
+            if (prefix.len == 0 and std.mem.startsWith(u8, e.name, ".")) continue;
+            if (matches == 0) {
+                common.set(e.name);
+            } else {
+                common.len = std.mem.indexOfDiff(u8, common.slice(), e.name) orelse common.len;
+            }
+            matches += 1;
+        }
+        if (matches == 0) return;
+        var out: fmt.Text(512) = .{};
+        out.print("{s}{s}{s}", .{ head, common.slice(), if (matches == 1) "/" else "" });
+        m.edit = out;
+        m.dir_bad = false;
+    }
+
+    pub fn loadDir(m: *Menu, gpa: Allocator, io: Io, home: []const u8) void {
+        m.home = home;
+        const data = Io.Dir.cwd().readFileAlloc(io, config_path, gpa, .limited(4096)) catch return;
+        defer gpa.free(data);
+        var lines = std.mem.tokenizeScalar(u8, data, '\n');
+        while (lines.next()) |line| {
+            const rest = std.mem.trim(u8, line, " \t\r");
+            if (std.mem.startsWith(u8, rest, "runs_dir ")) m.dir.set(std.mem.trim(u8, rest["runs_dir ".len..], " \t"));
+        }
+    }
+
+    fn saveDir(m: *const Menu, io: Io) !void {
+        try tune.ensureDir(io, "params");
+        var buf: [600]u8 = undefined;
+        try Io.Dir.cwd().writeFile(io, .{ .sub_path = config_path, .data = fmt.str(&buf, "runs_dir {s}\n", .{m.dir.slice()}) });
+    }
+
+    fn drawDir(m: *Menu, x: f32, x_right: f32, ih: f32) void {
+        m.dir_row = ui.rect(m.area.x + 1, m.area.y + 2, m.area.width - 2, ih);
+        if (m.editing) ui.fillRect(m.dir_row, ui.raised);
+        const ty = m.dir_row.y + 3;
+        ui.text(x, ty, ui.faint, "folder");
+        const tx = x + ui.textWidth("folder  ");
+        const hint = if (m.editing) (if (m.dir_bad) "not a folder" else "Tab complete  Enter") else "Tab / click to change";
+        const hw = ui.textWidth(hint) + 8;
+        const max_chars: i32 = @intFromFloat((x_right - tx - hw) / ui.char_w);
+        if (m.editing) {
+            const t = m.edit.slice();
+            const shown = if (t.len > @as(usize, @intCast(@max(max_chars - 1, 1)))) t[t.len - @as(usize, @intCast(@max(max_chars - 1, 1)))..] else t;
+            ui.text(tx, ty, ui.text_col, shown);
+            ui.fillXywh(tx + ui.textWidth(shown) + 1, ty, 2, ui.line_h - 2, ui.amber);
+        } else {
+            ui.text(tx, ty, ui.amber, fmt.clip(m.dir.slice(), max_chars));
+        }
+        ui.textRight(x_right, ty, if (m.dir_bad) ui.red else ui.faint, hint);
+        ui.hline(m.area.x + 4, m.area.x + m.area.width - 4, m.dir_row.y + ih + 1, ui.line_soft);
     }
 };
 

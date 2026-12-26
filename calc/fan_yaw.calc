@@ -20,10 +20,9 @@ y_end(v, a, T, F) = [[1, zeros(1, 12)]] * X_end(v, a, T, F)
 u_end(v, a, T, F) = [[zeros(1, 4), 1, zeros(1, 8)]] * X_end(v, a, T, F)
 
 # Pushing the same way: $F$ counts as negative when $T$ is positive.
-y_up = abs(y_end(v_b, a_up, T_yaw, -F_side)) -> mm
-y_dn = abs(y_end(v_b, -a_dn, T_yaw, -F_side)) -> mm
-d_up = abs(u_end(v_b, a_up, T_yaw, -F_side)) -> °
-d_dn = abs(u_end(v_b, -a_dn, T_yaw, -F_side)) -> °
+y_up  = abs(y_end(v_b, a_up, T_yaw, -F_side)) -> mm
+y_dn  = abs(y_end(v_b, -a_dn, T_yaw, -F_side)) -> mm
+d_max = max(abs(u_end(v_b, a_up, T_yaw, -F_side)), abs(u_end(v_b, -a_dn, T_yaw, -F_side))) -> °   # wheel angle
 
 ## Sudden change
 # $$X_k = (I - A_{cl}^k) X_{end}$$
@@ -39,4 +38,4 @@ table "Offset of the CoG after a sudden change" k = 2 .. 100 step 7 : "ramp" = h
 
 ## Checks
 check "settles within 1 mm of the line" max(y_up, y_dn) < 1[mm]
-check "wheel angle needed under 1°" max(d_up, d_dn) < 1[°]
+check "wheel angle needed under 1°" d_max < 1[°]

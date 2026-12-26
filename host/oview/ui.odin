@@ -90,6 +90,14 @@ fill :: proc(r: ^sdl.Renderer, rc: sdl.FRect, c: sdl.Color) {
 	sdl.RenderFillRect(r, &rc)
 }
 
+fill_rects :: proc(r: ^sdl.Renderer, rcs: []sdl.FRect, c: sdl.Color) {
+	if len(rcs) == 0 {
+		return
+	}
+	sdl.SetRenderDrawColor(r, c.r, c.g, c.b, c.a)
+	sdl.RenderFillRects(r, raw_data(rcs), i32(len(rcs)))
+}
+
 frame_rect :: proc(r: ^sdl.Renderer, rc: sdl.FRect, c: sdl.Color) {
 	sdl.SetRenderDrawColor(r, c.r, c.g, c.b, c.a)
 	rc := rc

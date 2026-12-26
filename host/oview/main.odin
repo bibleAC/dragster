@@ -706,7 +706,7 @@ session :: proc(win: ^sdl.Window, ren: ^sdl.Renderer, arg, csv_arg: string, keep
 		if live == false && csv_only == false {
 			on := detect_on && single && src.h.pixel_bytes > 0
 			rerun_set(&rerun, &src, on ? algo_sel : -1, cur)
-			rerun_step(&rerun, &src, 4_000_000)
+			rerun_step(&rerun, &src, 2_000_000)
 		}
 
 		b_on := b_allowed && keep.b_open
@@ -825,19 +825,27 @@ session :: proc(win: ^sdl.Window, ren: ^sdl.Renderer, arg, csv_arg: string, keep
 		if n > 0 {
 			t0, t1 := source_t_ms(&src, 0), source_t_ms(&src, n - 1)
 			tspan := t1 > t0 ? t1 - t0 : 1
+			lost_rc := make([dynamic]sdl.FRect, context.temp_allocator)
+			diff_rc := make([dynamic]sdl.FRect, context.temp_allocator)
+			drop_rc := make([dynamic]sdl.FRect, context.temp_allocator)
+			mark_lost := csv_only == false && detect_on && (live ? single : true)
 			for i in 0 ..< n {
 				r := source_rec(&src, i)
 				x := timeline.x + timeline.w * (source_t_ms(&src, i) - t0) / tspan
-				if csv_only == false && detect_on && (live ? single : true) && .Found not_in r.flags {
-					fill(ren, {x, timeline.y, 2, timeline.h}, RED)
+				dropped := i > 0 && r.dropped != source_rec(&src, i - 1).dropped
+				if mark_lost && .Found not_in r.flags {
+					append(&lost_rc, sdl.FRect{x, timeline.y, 2, timeline.h})
 				}
 				if rerun_disagrees(&rerun, &src, i) {
-					fill(ren, {x, timeline.y + timeline.h / 2, 2, timeline.h / 2}, TEAL)
+					append(&diff_rc, sdl.FRect{x, timeline.y + timeline.h / 2, 2, timeline.h / 2})
 				}
-				if i > 0 && r.dropped != source_rec(&src, i - 1).dropped {
-					fill(ren, {x - 1, timeline.y, 3, timeline.h / 2}, AMBER)
+				if dropped {
+					append(&drop_rc, sdl.FRect{x - 1, timeline.y, 3, timeline.h / 2})
 				}
 			}
+			fill_rects(ren, lost_rc[:], RED)
+			fill_rects(ren, diff_rc[:], TEAL)
+			fill_rects(ren, drop_rc[:], AMBER)
 			a := timeline.x + timeline.w * (view0 - t0) / tspan
 			b := timeline.x + timeline.w * (view1 - t0) / tspan
 			left := max(a, timeline.x)

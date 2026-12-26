@@ -23,27 +23,52 @@ rear  = {D: 50[mm], T: 3[mm], W: 12[mm]}   # over the tyre, rubber thickness and
 front = {D: 36[mm], T: 3[mm], W: 8[mm]}
 
 ## Mass budget (from chassis/layout.scad: x forward, z up from the track, mm)
-# Masses are estimates until the parts are weighed.
+# $$m = \rho_p ( V_0 + V_i \cdot \text{infill} ) + m_{hardware}$$
+#
+# $V_0$, $V_i$: from slicing the chassis files with 3 walls, 4 top and bottom layers, 0.4 mm nozzle, 0.2 mm layers.
+# Estimates until the parts are weighed.
 #
 # $$x_{cg} = \frac{\sum m_i x_i}{\sum m_i}$$
-x_r      = -80[mm]                         # rear axle
-x_f      = 70[mm]                          # front axle
-p_base   = {m: 45[g], x: -5[mm], z: 12[mm]}       # honeycomb plate
-p_rear   = {m: 45[g], x: -80[mm], z: 25[mm]}      # wheels, tyres, axle, spur
-p_pod    = {m: 28[g], x: -74[mm], z: 24[mm]}      # plate, bearing towers, bearings, motor plate
-p_motor  = {m: 9.3[g], x: -67[mm], z: 32.6[mm]}   # Rocket Gecko 2030
-p_esc    = {m: 12[g], x: -40[mm], z: 30[mm]}      # Mini18
-p_servo  = {m: servo.mass, x: -15[mm], z: 60[mm]}
-p_tower  = {m: 15[g], x: -15[mm], z: 42[mm]}
-p_front  = {m: 32[g], x: 70[mm], z: 18[mm]}       # beam, knuckles, wheels, tie rod
-p_link   = {m: 4[g], x: 30[mm], z: 35[mm]}        # drag link, knuckle arm
-p_cam    = {m: 20[g], x: 92[mm], z: 50[mm]}       # camera piece + OV7725
-p_pcb    = {m: 23[g], x: 39.5[mm], z: 23[mm]}     # PCB + Teensy + stand-offs, not designed yet (guess)
-p_batt   = {m: 20[g], x: -111[mm], z: 46[mm]}
-p_cradle = {m: 8[g], x: -111[mm], z: 35[mm]}
-p_screws = {m: 25[g], x: -5[mm], z: 10[mm]}       # screws, wedges, nuts
-p_fan    = {m: 48[g], x: -20[mm], z: 35[mm]}      # fan 26 g + its ESC 22 g, place not decided (guess)
-p_skirt  = {m: 15[g], x: -18[mm], z: 6[mm]}       # skirt and closed base (guess)
+rho_p  = 1.29[g/cm^3]  # PETG-CF, 1.25 to 1.29 by brand
+infill = 25[%]
+x_r    = -80[mm]                           # rear axle
+x_f    = 70[mm]                            # front axle
+p_base = {m: rho_p * (31.4 + 17.6 * infill) * 1[cm^3], x: 0[mm], z: 10[mm]}
+p_rear = {  # + tyres 11 g, steel axle 11 g
+    m: rho_p * (17.1 + 1.4 * infill) * 1[cm^3] + 22[g],
+    x: -80[mm],
+    z: 25[mm],
+}
+p_pod = {  # + bearings and metal 14 g (guess)
+    m: rho_p * (6.9 + 1.7 * infill) * 1[cm^3] + 14[g],
+    x: -70.3[mm],
+    z: 20[mm],
+}
+p_motor = {m: 9.3[g], x: -60.5[mm], z: 36.2[mm]}  # Rocket Gecko 2030
+p_esc   = {m: 12[g], x: -40[mm], z: 28[mm]}    # Mini18
+p_servo = {m: servo.mass, x: -15[mm], z: 65[mm]}
+p_tower = {
+    m: rho_p * (10.4 + 2.6 * infill) * 1[cm^3],
+    x: -16.8[mm],
+    z: 30.2[mm],
+}
+p_front = {  # + tyres 5 g, bearings and screws 8.5 g, tie rod 2 g (guess)
+    m: rho_p * (14.7 + 0.9 * infill) * 1[cm^3] + 15.5[g],
+    x: 70.5[mm],
+    z: 18.3[mm],
+}
+p_link = {m: 4[g], x: 30[mm], z: 41[mm]}      # drag link, knuckle arm
+p_cam  = {  # + OV7725 10 g (guess)
+    m: rho_p * (5.8 + 0.9 * infill) * 1[cm^3] + 10[g],
+    x: 97[mm],
+    z: 47.5[mm],
+}
+p_pcb    = {m: 23[g], x: 34.3[mm], z: 21[mm]}  # PCB + Teensy + spacers, not designed yet (guess)
+p_batt   = {m: 20[g], x: -118[mm], z: 45[mm]}
+p_cradle = {m: rho_p * (7.1 + 1.8 * infill) * 1[cm^3], x: -111.3[mm], z: 34[mm]}
+p_screws = {m: 25[g], x: 2[mm], z: 9[mm]}   # 24 M3 screws and 20 inserts
+p_fan    = {m: rho_p * 2.6[cm^3] + 48[g], x: -27.3[mm], z: 22.6[mm]}  # mount + fan 26 g at x -20.5, its ESC 22 g at x -36.5
+p_skirt  = {m: rho_p * 3.2[cm^3], x: -21.2[mm], z: 5.1[mm]}
 M_car    = p_base.m + p_rear.m + p_pod.m + p_motor.m + p_esc.m + p_servo.m + p_tower.m + p_front.m +
     p_link.m + p_cam.m + p_pcb.m + p_batt.m + p_cradle.m + p_screws.m + p_fan.m + p_skirt.m -> g
 Mx = p_base.m * p_base.x + p_rear.m * p_rear.x + p_pod.m * p_pod.x + p_motor.m * p_motor.x +
@@ -62,7 +87,7 @@ f_lay = (x_f - x_cg) / L_wb -> %           # static share on the rear axle
 ## Fan
 # Sized in `fan.calc`.
 F_fan  = 4[N]                              # downforce
-x_fan  = x_cg                              # centre of the skirt, on the CoG so the load split stays the same
+x_fan  = -17.5[mm]    # centre of the sealed area
 T_yaw  = 10[mN*m]                          # fan torque on the car, allowance checked in `fan.calc`
 F_side = 0.05[N]                           # side push from a crooked jet or uneven leak (guess)
 
@@ -81,7 +106,7 @@ car = {  # eta: motor + gears, guess; k: fan force / weight
 # Trapezoid, see `profile.calc`.
 d_run  = 10[m]
 t_run  = 2[s]
-a_up   = 9[m/s^2]
+a_up   = 8.7[m/s^2]
 v_flat = 7.5[m/s]
 a_dn   = 7.75[m/s^2]
 mu     = 1.2                               # target for cast 20A polyurethane on clean vinyl, not measured

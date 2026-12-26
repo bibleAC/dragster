@@ -43,7 +43,7 @@ extern "C" {
 #define LOG_POOL            2                   /* frame buffers between vision and log */
 #define LOG_QUEUE_LEN       64                  /* CSV rows + frames waiting for the SD card */
 #define LOG_PREALLOC_BYTES  (256ull << 20)      /* contiguous space per run: ~165 s at 20 frames/s */
-#define LOG_SYNC_MS         0                   /* CSV and log size saved to the card this often */
+#define LOG_SYNC_MS         1000u               /* CSV and log size saved to the card this often */
 
 #define USB_SETTLE_MS       2000u               /* at boot: time for the PC to open the port */
 #define USB_DEBOUNCE_MS     300u                /* connection must be stable this long to switch */
@@ -120,6 +120,7 @@ void vision_set_logging(bool on);
 void vision_task(void *arg);
 void log_task(void *arg);
 void usb_task(void *arg);
+void radio_task(void *args); 
 
 /* Called from setup(), before the scheduler starts: SD card present? */
 bool log_init(void);

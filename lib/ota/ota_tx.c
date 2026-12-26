@@ -1,7 +1,7 @@
 #include "ota_tx.h"
 #include <string.h>
 
-void write_u32(uint8_t* p, uint32_t value){
+static void write_u32(uint8_t* p, uint32_t value){
     p[0] = value; 
     p[1] = value >> 8; 
     p[2] = value >> 16; 

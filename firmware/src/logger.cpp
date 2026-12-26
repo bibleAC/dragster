@@ -46,12 +46,14 @@ bool log_init(void)
     return sd_ok;
 }
 
-/* run_0000.log, run_0001.log, ...: the first number with no .log yet. */
+/* run_0000, run_0001, ...: the first number with no .log and no .csv yet. */
 static int next_run_number(void)
 {
     char name[24];
     for (int i = 0; i < 10000; i++) {
         snprintf(name, sizeof name, "run_%04d.log", i);
+        if (sd.exists(name)) continue;
+        snprintf(name, sizeof name, "run_%04d.csv", i);
         if (!sd.exists(name)) return i;
     }
     return -1;

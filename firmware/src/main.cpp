@@ -15,11 +15,12 @@ static StaticQueue_t free_q_buf, log_q_buf;
 static uint8_t free_q_storage[LOG_POOL * sizeof(log_buf_t *)];
 static uint8_t log_q_storage[LOG_QUEUE_LEN * sizeof(log_msg_t)];
 
-#define VISION_STACK 1024
+#define VISION_STACK 4096
 #define LOG_STACK 2048
 #define USB_STACK 1024
-static StaticTask_t vision_tcb, log_tcb, usb_tcb;
-static StackType_t vision_stack[VISION_STACK], log_stack[LOG_STACK], usb_stack[USB_STACK];
+#define RADIO_STACK 1024
+static StaticTask_t vision_tcb, log_tcb, usb_tcb, radio_tcb;
+static StackType_t vision_stack[VISION_STACK], log_stack[LOG_STACK], usb_stack[USB_STACK], radio_stack[RADIO_STACK];
 
 sccb_dev_t camera_sccb;
 
@@ -77,7 +78,8 @@ static void uart_loopback_test(void){
 	}
 
 	// Check all got received 
-	Serial1.printf("Got: %d/256 | Wrong: %d/256", got, wrong);
+	Serial.printf("Got: %d/256 | Wrong: %d/256\n", got, wrong);
+  Serial.flush();
 }
 // 
 
@@ -106,6 +108,7 @@ void setup(void) {
                                          NULL, 4, vision_stack, &vision_tcb);
   xTaskCreateStatic(log_task, "log", LOG_STACK, NULL, 2, log_stack, &log_tcb);
   xTaskCreateStatic(usb_task, "usb", USB_STACK, NULL, 1, usb_stack, &usb_tcb);
+  xTaskCreateStatic(radio_task, "Radio", RADIO_STACK, NULL, 1, radio_stack , &radio_tcb);
 
   Serial.printf("FreeRTOS %s, starting tasks\n", tskKERNEL_VERSION_NUMBER);
   Serial.flush();

@@ -1006,6 +1006,7 @@ const Session = struct {
     }
 
     fn timeAxis(self: *const Session) struct { f32, f32 } {
+        if (self.n == 0) return .{ 0, 1 };
         var lo = self.src.tMs(0);
         var hi = self.src.tMs(self.n -| 1);
         const b = &self.keep.b;
@@ -1504,10 +1505,65 @@ const Session = struct {
     }
 };
 
+const usage =
+    \\usage: zview [--runs DIR] [run.log [metrics.csv] | metrics.csv | serial-port | DIR]
+    \\
+    \\  run.log      play a run log (its .csv next to it is loaded too)
+    \\  metrics.csv  plot a CSV without frames
+    \\  serial-port  live view from the Teensy (default /dev/ttyACM0)
+    \\  DIR          same as --runs DIR
+    \\  --runs DIR   folder the run picker (O, B) lists logs from, for this session
+    \\               (pick one in the picker with Tab to keep it for next time)
+    \\
+;
+
+const Args = struct {
+    source: []const u8 = "/dev/ttyACM0",
+    csv: ?[]const u8 = null,
+    runs_dir: ?[]const u8 = null,
+
+    fn parse(io: Io, argv: []const [:0]const u8) !Args {
+        var a: Args = .{};
+        var pos: usize = 0;
+        var i: usize = 1;
+        while (i < argv.len) : (i += 1) {
+            const arg: []const u8 = argv[i];
+            if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help")) return error.Help;
+            if (std.mem.eql(u8, arg, "--runs") or std.mem.eql(u8, arg, "-r")) {
+                i += 1;
+                if (i == argv.len) return error.MissingValue;
+                a.runs_dir = argv[i];
+            } else if (std.mem.startsWith(u8, arg, "--runs=")) {
+                a.runs_dir = arg["--runs=".len..];
+            } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
+                return error.UnknownOption;
+            } else if (isDir(io, arg)) {
+                a.runs_dir = arg;
+            } else {
+                switch (pos) {
+                    0 => a.source = arg,
+                    1 => a.csv = arg,
+                    else => return error.TooManyArguments,
+                }
+                pos += 1;
+            }
+        }
+        return a;
+    }
+};
+
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const io = init.io;
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const argv = try init.minimal.args.toSlice(init.arena.allocator());
+    const args = Args.parse(io, argv) catch |err| {
+        var buf: [1024]u8 = undefined;
+        var out = Io.File.stdout().writer(io, &buf);
+        if (err != error.Help) try out.interface.print("zview: {t}\n", .{err});
+        try out.interface.writeAll(usage);
+        try out.interface.flush();
+        std.process.exit(if (err == error.Help) 0 else 2);
+    };
 
     rl.SetTraceLogLevel(rl.LOG_WARNING);
     rl.SetConfigFlags(rl.FLAG_WINDOW_RESIZABLE | rl.FLAG_VSYNC_HINT);
@@ -1520,14 +1576,16 @@ pub fn main(init: std.process.Init) !void {
     const app: App = .{ .gpa = gpa, .io = io, .stats_on = init.environ_map.get("VIEW_STATS") != null };
     var keep: Keep = .{};
     defer keep.deinit(gpa, io);
-    const first: []const u8 = if (args.len > 1) args[1] else "/dev/ttyACM0";
+    const first = args.source;
     if (isFile(io, first) == false) keep.live_port = first;
+    keep.menu.loadDir(gpa, io, init.environ_map.get("HOME") orelse "");
+    if (args.runs_dir) |d| keep.menu.dir.set(d);
 
     var path_buf: [512]u8 = undefined;
     var prev_buf: [512]u8 = undefined;
     var path = fmt.str(&path_buf, "{s}", .{first});
     var prev: []const u8 = "";
-    var csv_arg: ?[]const u8 = if (args.len > 2) args[2] else null;
+    var csv_arg: ?[]const u8 = args.csv;
     const s = try gpa.create(Session);
     defer gpa.destroy(s);
     while (true) {

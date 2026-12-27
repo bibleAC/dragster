@@ -1,0 +1,34 @@
+{
+  "build": {
+    "cpu": "cortex-m4",
+    "f_cpu": "64000000L",
+    "mcu": "nrf52840",
+    "softdevice": {
+      "sd_name": "s140",
+      "sd_version": "6.1.1",
+      "sd_fwid": "0x00B6"
+    },
+    "zephyr": {
+      "variant": "promicro_nrf52840/nrf52840/uf2"
+    }
+  },
+  "connectivity": ["bluetooth"],
+  "debug": {
+    "jlink_device": "nRF52840_xxAA",
+    "svd_path": "nrf52840.svd"
+  },
+  "frameworks": ["zephyr"],
+  "name": "nice!nano (Pro Micro nRF52840)",
+  "upload": {
+    "maximum_ram_size": 262144,
+    "maximum_size": 811008,
+    "protocol": "nrfutil",
+    "protocols": ["nrfutil", "jlink", "cmsis-dap"],
+    "speed": 115200,
+    "require_upload_port": true,
+    "use_1200bps_touch": false,
+    "wait_for_upload_port": false
+  },
+  "url": "https://nicekeyboards.com/docs/nice-nano/",
+  "vendor": "Nice Keyboards"
+}

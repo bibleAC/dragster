@@ -98,7 +98,7 @@ void setup(void) {
     while(!Serial.dtr() && millis() - t0 < 1500) {}
     if(CrashReport) Serial.print(CrashReport);
 
-    camera_init();
+    // camera_init();
     const bool have_sd = log_init();
     Serial.printf(
         "camera ok, SD %s\n",
